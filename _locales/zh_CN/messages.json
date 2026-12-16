@@ -3,7 +3,7 @@
     "message": "QuickMark - 新标签页智能书签管理器与收藏夹"
   },
   "extDescription": {
-    "message": "最好用的新标签页书签管理器！支持一键收藏网页、云端跨设备同步、智能标签分类、自定义分组，让你的浏览器收藏夹焕然一新。"
+    "message": "在新标签页收藏网页和窗口，用分组与标签统一管理，并可选通过 Google 账号跨设备同步。"
   },
   "emptyTitle": {
     "message": "还没有收藏"
@@ -24,7 +24,7 @@
     "message": "或创建新分组"
   },
   "searchPlaceholder": {
-    "message": "搜索书签..."
+    "message": "搜索链接..."
   },
   "tagFilterLabel": {
     "message": "标签筛选:"
@@ -102,10 +102,10 @@
     "message": "尝试其他关键词"
   },
   "expandAll": {
-    "message": "全部展开"
+    "message": "展开全部"
   },
   "collapseAll": {
-    "message": "全部折叠"
+    "message": "收起全部"
   },
   "saved": {
     "message": "已保存"
@@ -169,9 +169,6 @@
   },
   "batchTag": {
     "message": "标签"
-  },
-  "selectAll": {
-    "message": "全选"
   },
   "exitBatch": {
     "message": "退出"
@@ -247,6 +244,18 @@
   },
   "defaultViewDesc": {
     "message": "选择书签的默认显示方式"
+  },
+  "linkDisplayMode": {
+    "message": "链接展示"
+  },
+  "linkDisplayModeDesc": {
+    "message": "选择全部收藏页的分组展示方式"
+  },
+  "displayCard": {
+    "message": "分组卡片"
+  },
+  "displayList": {
+    "message": "全宽列表"
   },
   "defaultSort": {
     "message": "默认排序"
@@ -344,6 +353,9 @@
   "cloudSync": {
     "message": "云端同步"
   },
+  "googleAccount": {
+    "message": "Google 账号"
+  },
   "cloudSyncDesc": {
     "message": "使用 Google 账号在多设备间同步书签"
   },
@@ -375,7 +387,7 @@
     "message": "快捷键"
   },
   "tipKeyboardShortcutDesc": {
-    "message": "按 Ctrl+Shift+S（Mac: Cmd+Shift+S）快速收藏或取消收藏"
+    "message": "按 Ctrl+Shift+S（Mac: Cmd+Shift+S）保存当前页面"
   },
   "actionAddBookmark": {
     "message": "添加收藏"
@@ -391,5 +403,170 @@
   },
   "rename": {
     "message": "重命名"
+  },
+  "saveWindow": {
+    "message": "保存窗口"
+  },
+  "savedWindows": {
+    "message": "已保存窗口"
+  },
+  "savedWindowsDesc": {
+    "message": "点击即可在新窗口恢复全部标签页"
+  },
+  "restoreWindow": {
+    "message": "恢复窗口"
+  },
+  "windowSessionName": {
+    "message": "{date} · {count} 个标签页"
+  },
+  "windowTabSummary": {
+    "message": "{count} 个标签页 · {time}"
+  },
+  "noSavableTabs": {
+    "message": "当前窗口没有可保存的网页"
+  },
+  "windowSaved": {
+    "message": "窗口已保存"
+  },
+  "windowUpdated": {
+    "message": "已更新相同窗口"
+  },
+  "windowDeleted": {
+    "message": "已删除保存的窗口"
+  },
+  "windowRestored": {
+    "message": "窗口记录已恢复"
+  },
+  "undo": {
+    "message": "撤销"
+  },
+  "restored": {
+    "message": "书签已恢复"
+  },
+  "openNavigation": {
+    "message": "打开导航"
+  },
+  "collapseNavigation": {
+    "message": "收起侧栏"
+  },
+  "expandNavigation": {
+    "message": "展开侧栏"
+  },
+  "navigation": {
+    "message": "导航"
+  },
+  "allBookmarks": {
+    "message": "全部收藏"
+  },
+  "currentWindow": {
+    "message": "当前窗口"
+  },
+  "browsingHistory": {
+    "message": "访问历史"
+  },
+  "trash": {
+    "message": "回收站"
+  },
+  "selectAll": {
+    "message": "全选"
+  },
+  "unselectAll": {
+    "message": "取消全选"
+  },
+  "clearSelectionCount": {
+    "message": "取消选择（{count}）"
+  },
+  "cancelSelectedBookmarks": {
+    "message": "取消收藏已选"
+  },
+  "cancelSelectedBookmarksCount": {
+    "message": "取消收藏已选（{count}）"
+  },
+  "bookmarksRemoved": {
+    "message": "已取消收藏 {count} 个链接"
+  },
+  "saveSelected": {
+    "message": "收藏已选"
+  },
+  "saveSelectedCount": {
+    "message": "收藏已选（{count}）"
+  },
+  "historySort": {
+    "message": "历史记录排序"
+  },
+  "sortByRecentVisit": {
+    "message": "最近访问"
+  },
+  "sortByMostVisited": {
+    "message": "最常访问"
+  },
+  "emptyTrash": {
+    "message": "清空回收站"
+  },
+  "selectLink": {
+    "message": "选择链接"
+  },
+  "visitCount": {
+    "message": "访问 {count} 次"
+  },
+  "savedStatus": {
+    "message": "已收藏"
+  },
+  "saveLink": {
+    "message": "收藏"
+  },
+  "cancelBookmark": {
+    "message": "取消收藏"
+  },
+  "bookmarkRemoved": {
+    "message": "已取消收藏"
+  },
+  "linksSaved": {
+    "message": "已收藏 {count} 个链接"
+  },
+  "noWindowLinks": {
+    "message": "当前窗口没有可收藏的网页"
+  },
+  "noSavedWindows": {
+    "message": "还没有保留窗口"
+  },
+  "noRecentVisits": {
+    "message": "还没有访问历史"
+  },
+  "historyPermissionDenied": {
+    "message": "未授予浏览历史权限，无法读取已有访问记录"
+  },
+  "historyLoadFailed": {
+    "message": "无法读取浏览历史，请重试"
+  },
+  "restore": {
+    "message": "恢复"
+  },
+  "deletePermanently": {
+    "message": "永久删除"
+  },
+  "confirmDeletePermanently": {
+    "message": "确定永久删除此项吗？"
+  },
+  "deletedPermanently": {
+    "message": "已永久删除"
+  },
+  "trashEmpty": {
+    "message": "回收站为空"
+  },
+  "deletedBookmarks": {
+    "message": "已删除收藏"
+  },
+  "deletedWindows": {
+    "message": "已删除窗口"
+  },
+  "confirmEmptyTrash": {
+    "message": "确定永久删除回收站中的全部内容吗？"
+  },
+  "trashEmptied": {
+    "message": "回收站已清空"
+  },
+  "commandBookmark": {
+    "message": "保存当前页面到 QuickMark"
   }
 }

@@ -3,11 +3,18 @@
 <head>
   <meta charset="utf-8">
   <title>QuickMark</title>
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <div class="header-bar">
     <div class="header-left">
+      <button class="header-btn icon-btn mobile-nav-toggle" id="mobileNavToggle" data-i18n-title="openNavigation" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16"/>
+        </svg>
+      </button>
       <div class="logo" id="homeLogo" role="button" tabindex="0">
         <img class="logo-icon" src="icon128.png" alt="QuickMark">
         <span>QuickMark</span>
@@ -23,98 +30,156 @@
         <span class="search-shortcut">⌘K</span>
       </div>
     </div>
-    <div class="header-right">
-      <div class="view-toggle">
-        <button class="view-btn active" data-view="card" data-i18n-title="viewCard">📇</button>
-        <button class="view-btn" data-view="list" data-i18n-title="viewList">☰</button>
-        <button class="view-btn" data-view="headline" data-i18n-title="viewHeadline">≡</button>
-      </div>
-      <button class="header-btn icon-btn" id="batchBtn" data-i18n-title="batchMode">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="3" width="18" height="18" rx="2"/>
-          <path d="M9 12l2 2 4-4"/>
-        </svg>
-      </button>
-      <div class="user-menu" id="userMenu" style="display: none;">
-        <img class="user-avatar" id="userAvatar" src="" alt="">
-        <div class="user-dropdown" id="userDropdown">
-          <div class="user-info">
-            <span class="user-name" id="userName"></span>
-            <span class="user-email" id="userEmail"></span>
-          </div>
-          <div class="dropdown-divider"></div>
-          <button class="dropdown-item" id="manualSync">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12a9 9 0 11-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
-              <path d="M21 3v5h-5"/>
-            </svg>
-            <span data-i18n="syncNow"></span>
-          </button>
-          <button class="dropdown-item" id="logoutBtn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
-              <polyline points="16 17 21 12 16 7"/>
-              <line x1="21" y1="12" x2="9" y2="12"/>
-            </svg>
-            <span data-i18n="logout"></span>
-          </button>
-        </div>
-      </div>
-      <button class="header-btn" id="loginBtn" data-i18n="login"></button>
-      <button class="header-btn icon-btn" id="settingsBtn" data-i18n-title="settings">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/>
-        </svg>
-      </button>
-    </div>
   </div>
 
-  <div class="toolbar" id="tagToolbar" style="display: none;">
-    <div class="toolbar-left">
-      <span style="font-size: 13px; color: #888;" data-i18n="tagFilterLabel"></span>
-      <div class="tag-filter" id="tagFilter"></div>
-    </div>
-    <div class="toolbar-right">
-      <button class="header-btn" id="expandAllBtn" data-i18n-title="expandAll">📂</button>
-      <button class="header-btn" id="collapseAllBtn" data-i18n-title="collapseAll">📁</button>
-      <button class="header-btn" id="clearTagFilter" style="display: none;" data-i18n="clearFilter"></button>
-    </div>
-  </div>
+  <div class="mobile-nav-backdrop" id="mobileNavBackdrop"></div>
+  <div class="app-shell">
+    <aside class="side-nav" id="sideNav">
+      <nav class="side-nav-list" data-i18n-title="navigation">
+        <button class="side-nav-item active" data-view="bookmarks" data-i18n-title="allBookmarks" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+          <span class="side-nav-label" data-i18n="allBookmarks"></span>
+          <span class="side-nav-count" id="allBookmarksCount">0</span>
+        </button>
+        <button class="side-nav-item" data-view="current" data-i18n-title="currentWindow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>
+          <span class="side-nav-label" data-i18n="currentWindow"></span>
+          <span class="side-nav-count" id="currentWindowCount">0</span>
+        </button>
+        <button class="side-nav-item" data-view="saved" data-i18n-title="savedWindows">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h8"/></svg>
+          <span class="side-nav-label" data-i18n="savedWindows"></span>
+          <span class="side-nav-count" id="savedWindowsNavCount">0</span>
+        </button>
+        <button class="side-nav-item" data-view="recent" data-i18n-title="browsingHistory">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="side-nav-label" data-i18n="browsingHistory"></span>
+          <span class="side-nav-count" id="recentVisitsCount">0</span>
+        </button>
+        <button class="side-nav-item" data-view="trash" data-i18n-title="trash">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+          <span class="side-nav-label" data-i18n="trash"></span>
+          <span class="side-nav-count" id="trashCount">0</span>
+        </button>
+      </nav>
+      <div class="side-nav-footer">
+        <div class="user-menu side-nav-user is-hidden" id="userMenu">
+          <button class="side-nav-item side-nav-user-button" id="sideNavUserButton" type="button">
+            <img class="user-avatar" id="userAvatar" src="" alt="">
+            <span class="side-nav-label" id="sideNavUserName"></span>
+          </button>
+          <div class="user-dropdown" id="userDropdown">
+            <div class="user-info">
+              <span class="user-name" id="userName"></span>
+              <span class="user-email" id="userEmail"></span>
+            </div>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" id="logoutBtn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              <span data-i18n="logout"></span>
+            </button>
+          </div>
+        </div>
+        <button class="side-nav-item side-nav-action" id="loginBtn" type="button" data-i18n-title="login">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>
+          <span class="side-nav-label" data-i18n="login"></span>
+        </button>
+        <button class="side-nav-item side-nav-action" id="settingsBtn" type="button" data-view="settings" data-i18n-title="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          <span class="side-nav-label" data-i18n="settings"></span>
+        </button>
+        <button class="side-nav-item side-nav-action sidebar-collapse-control" id="sidebarCollapseBtn" type="button" data-i18n-title="collapseNavigation" aria-expanded="true">
+          <svg class="sidebar-collapse-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"/><path d="m20 7-5 5 5 5"/></svg>
+          <span class="side-nav-label" data-i18n="collapseNavigation"></span>
+        </button>
+      </div>
+    </aside>
 
-  <div class="main-content">
-    <div id="masonry" class="masonry-container">
-      <!-- Skeleton Loading -->
-      <div id="skeleton" class="skeleton-container">
-        <div class="skeleton-group">
-          <div class="skeleton-header"></div>
-          <div class="skeleton-list">
-            <div class="skeleton-card"></div>
-            <div class="skeleton-card"></div>
-            <div class="skeleton-card"></div>
-          </div>
+    <div class="workspace">
+      <div class="toolbar" id="tagToolbar" style="display: none;">
+        <div class="toolbar-left">
+          <span class="toolbar-label" data-i18n="tagFilterLabel"></span>
+          <div class="tag-filter" id="tagFilter"></div>
         </div>
-        <div class="skeleton-group">
-          <div class="skeleton-header"></div>
-          <div class="skeleton-list">
-            <div class="skeleton-card"></div>
-            <div class="skeleton-card"></div>
-          </div>
-        </div>
-        <div class="skeleton-group">
-          <div class="skeleton-header"></div>
-          <div class="skeleton-list">
-            <div class="skeleton-card"></div>
-            <div class="skeleton-card"></div>
-            <div class="skeleton-card"></div>
-          </div>
+        <div class="toolbar-right">
+          <button class="toolbar-action toolbar-command" id="batchBtn" data-i18n-title="batchMode">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12l2 2 4-4"/></svg>
+            <span data-i18n="batchMode"></span>
+          </button>
+          <button class="toolbar-action toolbar-command" id="groupToggleBtn" data-i18n-title="collapseAll" data-action="collapse">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/></svg>
+            <span data-i18n="collapseAll"></span>
+          </button>
+          <button class="toolbar-action is-hidden" id="clearTagFilter" data-i18n="clearFilter"></button>
         </div>
       </div>
-    </div>
-    <div id="emptyState" class="empty-state" style="display: none;">
-      <div class="empty-icon">📭</div>
-      <div class="empty-title" data-i18n="emptyTitle"></div>
-      <div class="empty-desc" data-i18n="emptyDesc"></div>
+
+      <main class="main-content">
+        <section class="content-view" id="bookmarksView">
+          <div id="masonry" class="masonry-container"></div>
+          <div id="emptyState" class="empty-state" style="display: none;">
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+            </div>
+            <div class="empty-title" data-i18n="emptyTitle"></div>
+            <div class="empty-desc" data-i18n="emptyDesc"></div>
+          </div>
+        </section>
+
+        <section class="content-view is-hidden" id="currentView">
+          <header class="content-view-header actions-only">
+            <div class="content-view-actions">
+              <button class="btn btn-default content-command" id="saveWindowBtn" data-i18n-title="saveWindow">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M3 9h18M12 12v5M9.5 14.5L12 17l2.5-2.5"/></svg>
+                <span data-i18n="saveWindow"></span>
+              </button>
+              <button class="btn btn-default" id="selectAllCurrentTabs" data-i18n="selectAll"></button>
+              <button class="btn btn-default is-hidden" id="removeSelectedCurrentTabs" data-i18n="cancelSelectedBookmarks"></button>
+              <button class="btn btn-primary" id="saveSelectedCurrentTabs" data-i18n="saveSelected"></button>
+            </div>
+          </header>
+          <div class="link-list" id="currentWindowList"></div>
+        </section>
+
+        <section class="content-view is-hidden" id="savedView">
+          <header class="content-view-header actions-only">
+            <div class="content-view-actions">
+              <button class="btn btn-default" id="selectAllSavedTabs" data-i18n="selectAll"></button>
+              <button class="btn btn-default is-hidden" id="removeSelectedSavedTabs" data-i18n="cancelSelectedBookmarks"></button>
+              <button class="btn btn-primary" id="saveSelectedSavedTabs" data-i18n="saveSelected"></button>
+            </div>
+          </header>
+          <div class="saved-windows-list" id="savedWindowsList"></div>
+        </section>
+
+        <section class="content-view is-hidden" id="recentView">
+          <header class="content-view-header actions-only">
+            <div class="content-view-actions">
+              <div class="segmented-control" role="group" data-i18n-title="historySort">
+                <button class="segment-button active" id="sortHistoryRecent" data-history-sort="recent" data-i18n="sortByRecentVisit"></button>
+                <button class="segment-button" id="sortHistoryMost" data-history-sort="most" data-i18n="sortByMostVisited"></button>
+              </div>
+              <button class="btn btn-default" id="selectAllRecentLinks" data-i18n="selectAll"></button>
+              <button class="btn btn-default is-hidden" id="removeSelectedRecentLinks" data-i18n="cancelSelectedBookmarks"></button>
+              <button class="btn btn-primary" id="saveSelectedRecentLinks" data-i18n="saveSelected"></button>
+            </div>
+          </header>
+          <div class="link-list" id="recentVisitsList"></div>
+        </section>
+
+        <section class="content-view is-hidden" id="trashView">
+          <header class="content-view-header actions-only">
+            <button class="btn btn-danger" id="emptyTrashBtn" data-i18n="emptyTrash"></button>
+          </header>
+          <div class="trash-content" id="trashContent"></div>
+        </section>
+
+        <section class="content-view settings-view is-hidden" id="settingsView">
+          <div class="settings-view-shell">
+            <div class="settings-surface" id="embeddedSettingsRoot"></div>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
 
@@ -211,7 +276,9 @@
     </div>
   </div>
 
+  <script src="data.js"></script>
   <script src="firebase.js"></script>
+  <script src="settings.js"></script>
   <script src="newtab.js"></script>
 </body>
 </html>

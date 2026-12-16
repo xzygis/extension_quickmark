@@ -3,7 +3,7 @@
     "message": "QuickMark - New Tab Bookmark Manager"
   },
   "extDescription": {
-    "message": "The ultimate new tab bookmark manager! 1-click save, Google Sync, smart tags, and custom groups for your favorite pages."
+    "message": "Save pages and windows from your new tab, organize them with groups and tags, and optionally sync across devices."
   },
   "emptyTitle": {
     "message": "No bookmarks yet"
@@ -24,7 +24,7 @@
     "message": "Or create new group"
   },
   "searchPlaceholder": {
-    "message": "Search bookmarks..."
+    "message": "Search links..."
   },
   "tagFilterLabel": {
     "message": "Filter by tag:"
@@ -170,9 +170,6 @@
   "batchTag": {
     "message": "Tag"
   },
-  "selectAll": {
-    "message": "All"
-  },
   "exitBatch": {
     "message": "Exit"
   },
@@ -247,6 +244,18 @@
   },
   "defaultViewDesc": {
     "message": "Choose the default view mode for bookmarks"
+  },
+  "linkDisplayMode": {
+    "message": "Link Display"
+  },
+  "linkDisplayModeDesc": {
+    "message": "Choose the grouped layout for All Bookmarks"
+  },
+  "displayCard": {
+    "message": "Grouped Cards"
+  },
+  "displayList": {
+    "message": "Full-width List"
   },
   "defaultSort": {
     "message": "Default Sort"
@@ -344,6 +353,9 @@
   "cloudSync": {
     "message": "Cloud Sync"
   },
+  "googleAccount": {
+    "message": "Google Account"
+  },
   "cloudSyncDesc": {
     "message": "Sync bookmarks across devices with your Google account"
   },
@@ -375,7 +387,7 @@
     "message": "Keyboard Shortcut"
   },
   "tipKeyboardShortcutDesc": {
-    "message": "Press Ctrl+Shift+S (Mac: Cmd+Shift+S) to quickly bookmark or unbookmark"
+    "message": "Press Ctrl+Shift+S (Mac: Cmd+Shift+S) to save the current page"
   },
   "actionAddBookmark": {
     "message": "Add Bookmark"
@@ -391,5 +403,170 @@
   },
   "rename": {
     "message": "Rename"
+  },
+  "saveWindow": {
+    "message": "Save Window"
+  },
+  "savedWindows": {
+    "message": "Saved Windows"
+  },
+  "savedWindowsDesc": {
+    "message": "Open every tab again in a new window"
+  },
+  "restoreWindow": {
+    "message": "Restore Window"
+  },
+  "windowSessionName": {
+    "message": "{date} · {count} tabs"
+  },
+  "windowTabSummary": {
+    "message": "{count} tabs · {time}"
+  },
+  "noSavableTabs": {
+    "message": "There are no pages to save in this window"
+  },
+  "windowSaved": {
+    "message": "Window saved"
+  },
+  "windowUpdated": {
+    "message": "Matching window updated"
+  },
+  "windowDeleted": {
+    "message": "Saved window deleted"
+  },
+  "windowRestored": {
+    "message": "Saved window restored"
+  },
+  "undo": {
+    "message": "Undo"
+  },
+  "restored": {
+    "message": "Bookmark restored"
+  },
+  "openNavigation": {
+    "message": "Open navigation"
+  },
+  "collapseNavigation": {
+    "message": "Collapse sidebar"
+  },
+  "expandNavigation": {
+    "message": "Expand sidebar"
+  },
+  "navigation": {
+    "message": "Navigation"
+  },
+  "allBookmarks": {
+    "message": "All Bookmarks"
+  },
+  "currentWindow": {
+    "message": "Current Window"
+  },
+  "browsingHistory": {
+    "message": "Browsing History"
+  },
+  "trash": {
+    "message": "Trash"
+  },
+  "selectAll": {
+    "message": "Select All"
+  },
+  "unselectAll": {
+    "message": "Clear Selection"
+  },
+  "clearSelectionCount": {
+    "message": "Clear Selection ({count})"
+  },
+  "cancelSelectedBookmarks": {
+    "message": "Remove Selected"
+  },
+  "cancelSelectedBookmarksCount": {
+    "message": "Remove Selected ({count})"
+  },
+  "bookmarksRemoved": {
+    "message": "{count} bookmarks removed"
+  },
+  "saveSelected": {
+    "message": "Save Selected"
+  },
+  "saveSelectedCount": {
+    "message": "Save Selected ({count})"
+  },
+  "historySort": {
+    "message": "History sorting"
+  },
+  "sortByRecentVisit": {
+    "message": "Recent"
+  },
+  "sortByMostVisited": {
+    "message": "Most Visited"
+  },
+  "emptyTrash": {
+    "message": "Empty Trash"
+  },
+  "selectLink": {
+    "message": "Select link"
+  },
+  "visitCount": {
+    "message": "{count} visits"
+  },
+  "savedStatus": {
+    "message": "Saved"
+  },
+  "saveLink": {
+    "message": "Save"
+  },
+  "cancelBookmark": {
+    "message": "Remove bookmark"
+  },
+  "bookmarkRemoved": {
+    "message": "Removed from bookmarks"
+  },
+  "linksSaved": {
+    "message": "{count} links saved"
+  },
+  "noWindowLinks": {
+    "message": "No web pages in this window"
+  },
+  "noSavedWindows": {
+    "message": "No saved windows"
+  },
+  "noRecentVisits": {
+    "message": "No browsing history yet"
+  },
+  "historyPermissionDenied": {
+    "message": "History access was not granted, so existing visits cannot be loaded"
+  },
+  "historyLoadFailed": {
+    "message": "Browsing history could not be loaded. Please try again"
+  },
+  "restore": {
+    "message": "Restore"
+  },
+  "deletePermanently": {
+    "message": "Delete permanently"
+  },
+  "confirmDeletePermanently": {
+    "message": "Permanently delete this item?"
+  },
+  "deletedPermanently": {
+    "message": "Deleted permanently"
+  },
+  "trashEmpty": {
+    "message": "Trash is empty"
+  },
+  "deletedBookmarks": {
+    "message": "Deleted Bookmarks"
+  },
+  "deletedWindows": {
+    "message": "Deleted Windows"
+  },
+  "confirmEmptyTrash": {
+    "message": "Permanently delete everything in Trash?"
+  },
+  "trashEmptied": {
+    "message": "Trash emptied"
+  },
+  "commandBookmark": {
+    "message": "Save the current page to QuickMark"
   }
 }

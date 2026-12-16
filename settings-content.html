@@ -1,0 +1,162 @@
+<div class="options-content">
+  <section class="options-section">
+    <h2 class="section-title" data-i18n="appearance"></h2>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label" data-i18n="theme"></label>
+        <p class="option-desc" data-i18n="themeDesc"></p>
+      </div>
+      <div class="option-control">
+        <div class="theme-selector" id="themeSelector">
+          <button class="theme-option" data-theme="light">
+            <span class="theme-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg></span>
+            <span data-i18n="themeLight"></span>
+          </button>
+          <button class="theme-option" data-theme="dark">
+            <span class="theme-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></span>
+            <span data-i18n="themeDark"></span>
+          </button>
+          <button class="theme-option" data-theme="auto">
+            <span class="theme-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+            <span data-i18n="themeAuto"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label" data-i18n="linkDisplayMode"></label>
+        <p class="option-desc" data-i18n="linkDisplayModeDesc"></p>
+      </div>
+      <div class="option-control">
+        <select class="option-select" id="linkDisplayMode">
+          <option value="card" data-i18n="displayCard"></option>
+          <option value="list" data-i18n="displayList"></option>
+        </select>
+      </div>
+    </div>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label" data-i18n="defaultSort"></label>
+        <p class="option-desc" data-i18n="defaultSortDesc"></p>
+      </div>
+      <div class="option-control">
+        <select class="option-select" id="defaultSort">
+          <option value="recent" data-i18n="sortRecent"></option>
+          <option value="alpha" data-i18n="sortAlpha"></option>
+          <option value="clicks" data-i18n="sortClicks"></option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section class="options-section">
+    <h2 class="section-title" data-i18n="language"></h2>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label" data-i18n="displayLanguage"></label>
+        <p class="option-desc" data-i18n="displayLanguageDesc"></p>
+      </div>
+      <div class="option-control">
+        <select class="option-select" id="langSelect">
+          <option value="auto" data-i18n="langAuto"></option>
+          <option value="en">English</option>
+          <option value="zh_CN">中文</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section class="options-section">
+    <h2 class="section-title" data-i18n="cloudSync"></h2>
+
+    <div class="option-item" id="syncAccountSection">
+      <div class="option-info">
+        <label class="option-label" id="syncAccountLabel" data-i18n="googleAccount"></label>
+        <p class="option-desc" id="syncAccountDesc" data-i18n="cloudSyncDesc"></p>
+      </div>
+      <div class="option-control">
+        <button class="btn btn-primary" id="syncLoginBtn" data-i18n="login"></button>
+        <button class="btn btn-default is-hidden" id="syncLogoutBtn" data-i18n="logout"></button>
+      </div>
+    </div>
+
+    <div class="option-item is-hidden" id="autoSyncSection">
+      <div class="option-info">
+        <label class="option-label" data-i18n="autoSync"></label>
+        <p class="option-desc" data-i18n="autoSyncDesc"></p>
+      </div>
+      <div class="option-control">
+        <label class="toggle">
+          <input type="checkbox" id="autoSyncToggle" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="option-item is-hidden" id="manualSyncSection">
+      <div class="option-info">
+        <label class="option-label" data-i18n="syncNow"></label>
+        <p class="option-desc" id="lastSyncTime"></p>
+      </div>
+      <div class="option-control">
+        <button class="btn btn-default" id="manualSyncBtn" data-i18n="syncNow"></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="options-section">
+    <h2 class="section-title" data-i18n="dataManagement"></h2>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label" data-i18n="exportData"></label>
+        <p class="option-desc" data-i18n="exportDataDesc"></p>
+      </div>
+      <div class="option-control">
+        <button class="btn btn-default" id="exportBtn" data-i18n="export"></button>
+      </div>
+    </div>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label" data-i18n="importData"></label>
+        <p class="option-desc" data-i18n="importDataDesc"></p>
+      </div>
+      <div class="option-control">
+        <button class="btn btn-default" id="importBtn" data-i18n="import"></button>
+        <input class="is-hidden" type="file" id="importFile" accept=".json">
+      </div>
+    </div>
+
+    <div class="option-item danger">
+      <div class="option-info">
+        <label class="option-label" data-i18n="clearAllData"></label>
+        <p class="option-desc" data-i18n="clearAllDataDesc"></p>
+      </div>
+      <div class="option-control">
+        <button class="btn btn-danger" id="clearAllBtn" data-i18n="clearAll"></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="options-section">
+    <h2 class="section-title" data-i18n="about"></h2>
+
+    <div class="option-item">
+      <div class="option-info">
+        <label class="option-label">QuickMark</label>
+        <p class="option-desc" data-i18n="version"></p>
+      </div>
+      <div class="option-control">
+        <span class="version-text" id="versionText"></span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>

@@ -1,313 +1,571 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import puppeteer from 'puppeteer';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const extensionDir = path.resolve(__dirname, '..');
+const assetsDir = path.join(extensionDir, 'webstore_assets');
+const extensionUrl = 'chrome-extension://gaeeamadlnkenibiggoamillnanhldde/newtab.html';
+const rawViewport = { width: 1440, height: 810, deviceScaleFactor: 1 };
+const listingViewport = { width: 1280, height: 800, deviceScaleFactor: 1 };
 
-// Helper to convert image file to Base64
-const getBase64Image = (filePath) => {
-  if (!fs.existsSync(filePath)) {
-    console.error(`File not found: ${filePath}`);
-    return '';
+const localeContent = {
+  en: {
+    badge: 'NEW TAB BOOKMARK MANAGER',
+    screenshots: [
+      {
+        view: 'bookmarks',
+        file: '01-grouped-bookmarks.png',
+        title: 'Your bookmarks, organized at a glance',
+        subtitle: 'Grouped cards keep long-term collections easy to scan.'
+      },
+      {
+        view: 'current',
+        file: '02-current-window.png',
+        title: 'See every tab before you save it',
+        subtitle: 'Pick the links you need or save the entire window.'
+      },
+      {
+        view: 'saved',
+        file: '03-saved-windows.png',
+        title: 'Restore a working session in one click',
+        subtitle: 'Saved windows keep related tabs together.'
+      },
+      {
+        view: 'recent',
+        file: '04-browsing-history.png',
+        title: 'Return to the pages you visited',
+        subtitle: 'Sort local browsing history by recency or visit count.'
+      },
+      {
+        view: 'settings',
+        file: '05-settings-and-sync.png',
+        title: 'Choose how QuickMark works for you',
+        subtitle: 'Theme, layout, sync and data controls in one place.'
+      }
+    ],
+    promoTitle: 'Bookmarks and working sessions, together',
+    promoSubtitle: 'Save pages, organize collections and restore windows from every new tab.',
+    promoFeatures: ['Grouped bookmarks', 'Saved windows', 'Instant search']
+  },
+  zh_CN: {
+    badge: '新标签页智能书签管理器',
+    screenshots: [
+      {
+        view: 'bookmarks',
+        file: '01-grouped-bookmarks.png',
+        title: '所有收藏，一眼看清',
+        subtitle: '分组卡片让长期维护的收藏更容易浏览。'
+      },
+      {
+        view: 'current',
+        file: '02-current-window.png',
+        title: '保存窗口前，先看清每个标签页',
+        subtitle: '选择需要的链接，或一键保存整个窗口。'
+      },
+      {
+        view: 'saved',
+        file: '03-saved-windows.png',
+        title: '一键恢复完整工作现场',
+        subtitle: '已保存窗口把相关标签页持续放在一起。'
+      },
+      {
+        view: 'recent',
+        file: '04-browsing-history.png',
+        title: '快速找回最近访问过的网页',
+        subtitle: '按最近访问或访问次数浏览本机历史记录。'
+      },
+      {
+        view: 'settings',
+        file: '05-settings-and-sync.png',
+        title: '按你的习惯设置 QuickMark',
+        subtitle: '主题、布局、同步和数据管理集中在同一处。'
+      }
+    ],
+    promoTitle: '收藏与工作窗口，集中管理',
+    promoSubtitle: '在每个新标签页收藏网页、整理分组，并随时恢复整个窗口。',
+    promoFeatures: ['分组收藏', '保存窗口', '即时搜索']
   }
-  const ext = path.extname(filePath).replace('.', '');
-  return `data:image/${ext};base64,${fs.readFileSync(filePath, 'base64')}`;
 };
 
-  // Colors and theme matching the actual QuickMark logo/UI
-  const theme = {
-    bgMain: '#6366f1', // The exact indigo color from icon.svg
-    bgDark: '#4f46e5',
-    text: '#ffffff',
-    textLight: 'rgba(255, 255, 255, 0.9)',
-    accent: '#fbbf24', // The exact amber color of the star in icon.svg
-    uiBg: '#f8fafc',
-    uiBorder: '#e2e8f0',
-    green: '#22c55e',
-    red: '#ef4444',
-    purple: '#a855f7'
-  };
+const faviconUrls = {
+  github: 'https://github.githubassets.com/favicons/favicon.png',
+  mdn: 'https://developer.mozilla.org/favicon-48x48.cbbd161b.png',
+  stackOverflow: 'https://cdn.sstatic.net/Sites/stackoverflow/Img/favicon.ico?v=ec617d715196',
+  vercel: 'https://assets.vercel.com/image/upload/front/favicon/vercel/favicon.ico',
+  openai: 'https://openai.com/favicon.ico',
+  anthropic: 'https://www.anthropic.com/favicon.ico',
+  deepmind: 'https://deepmind.google/favicon.ico',
+  figma: 'https://static.figma.com/app/icon/1/favicon.png',
+  awwwards: 'https://www.awwwards.com/favicon.ico',
+  hackerNews: 'https://news.ycombinator.com/favicon.ico',
+  smashing: 'https://www.smashingmagazine.com/images/favicon/favicon.png',
+  react: 'https://react.dev/favicon.ico'
+};
 
-  const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="48" height="48">
-    <rect width="128" height="128" rx="24" fill="url(#bg)"/>
-    <path d="M64 20l13 28 31 4-22 22 5 30-27-14-27 14 5-30-22-22 31-4z" fill="#fbbf24"/>
-    <defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#f8fafc"/></linearGradient></defs>
-  </svg>`;
-  
-  const iconSvgDark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="72" height="72">
-    <rect width="128" height="128" rx="24" fill="#ffffff"/>
-    <path d="M64 20l13 28 31 4-22 22 5 30-27-14-27 14 5-30-22-22 31-4z" fill="#fbbf24"/>
-  </svg>`;
-
-async function generatePromos() {
-  const assetsDir = path.join(__dirname, '../webstore_assets');
-  if (!fs.existsSync(assetsDir)) {
-    fs.mkdirSync(assetsDir, { recursive: true });
-  }
-
-  // Load screenshots
-  const img1 = getBase64Image(path.join(assetsDir, 'quckmark-1.png')); // Main UI
-  const img2 = getBase64Image(path.join(assetsDir, 'quickmark-2.png')); // Edit Modal
-  const img3 = getBase64Image(path.join(assetsDir, 'quickmark-3.png')); // Batch mode
-  const img4 = getBase64Image(path.join(assetsDir, 'quickmark-4.png')); // Settings
-
-  if (!img1 || !img2 || !img3 || !img4) {
-    console.error('Missing screenshots. Please ensure all 4 screenshots are in webstore_assets folder.');
-    return;
-  }
-
-  const browser = await puppeteer.launch({ headless: 'new' });
-  const page = await browser.newPage();
-
-  // 1. Generate Promo Small (440x280) - Elegant Minimalist Design
-  console.log('Generating Promo Small (440x280)...');
-  await page.setViewport({ width: 440, height: 280, deviceScaleFactor: 1 });
-  
-  const smallHtml = `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap');
-      body {
-        margin: 0; width: 440px; height: 280px;
-        background: linear-gradient(135deg, ${theme.bgMain} 0%, ${theme.bgDark} 100%);
-        font-family: 'Inter', sans-serif;
-        display: flex; flex-direction: column; overflow: hidden;
-        align-items: center; justify-content: center; position: relative;
-      }
-      
-      /* Subtle decorative background */
-      .bg-decoration {
-        position: absolute; width: 300px; height: 300px; border-radius: 50%;
-        background: radial-gradient(circle, rgba(255,255,255,0.08) 0%, transparent 70%);
-        top: -100px; right: -100px; z-index: 1;
-      }
-      
-      /* Central Content Container */
-      .content-wrapper {
-        z-index: 10; display: flex; flex-direction: column; align-items: center; text-align: center;
-        width: 100%; padding: 0 20px; box-sizing: border-box;
-      }
-      
-      .logo-container {
-        display: flex; align-items: center; justify-content: center;
-        width: 72px; height: 72px; background: white; border-radius: 20px;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.2); margin-bottom: 20px;
-      }
-      
-      .title {
-        color: white; font-size: 38px; font-weight: 900; margin: 0 0 8px 0;
-        letter-spacing: -1px; text-shadow: 0 2px 4px rgba(0,0,0,0.1);
-      }
-      
-      .subtitle-pill {
-        background: rgba(255, 255, 255, 0.15);
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        backdrop-filter: blur(4px);
-        color: white; padding: 6px 16px; border-radius: 20px;
-        font-size: 14px; font-weight: 600; letter-spacing: 0.5px;
-      }
-      
-      /* Bottom fade for a polished look */
-      .bottom-fade {
-        position: absolute; bottom: 0; left: 0; width: 100%; height: 80px;
-        background: linear-gradient(to top, rgba(0,0,0,0.15) 0%, transparent 100%);
-        z-index: 2; pointer-events: none;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="bg-decoration"></div>
-    <div class="content-wrapper">
-      <div class="logo-container">
-        ${iconSvgDark}
-      </div>
-      <h1 class="title">QuickMark</h1>
-      <div class="subtitle-pill">SMART BOOKMARK MANAGER</div>
-    </div>
-    <div class="bottom-fade"></div>
-  </body>
-  </html>`;
-
-  await page.setContent(smallHtml, { waitUntil: 'load' });
-  await page.screenshot({ path: path.join(assetsDir, 'promo_small_440x280.png'), type: 'png' });
-
-
-  // 2. Generate Promo Marquee (1400x560) - Multi-screen composition
-  console.log('Generating Promo Marquee (1400x560)...');
-  await page.setViewport({ width: 1400, height: 560, deviceScaleFactor: 1 });
-  
-  const marqueeHtml = `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap');
-      body {
-        margin: 0; width: 1400px; height: 560px;
-        background: linear-gradient(135deg, ${theme.bgMain} 0%, ${theme.bgDark} 100%);
-        font-family: 'Inter', sans-serif;
-        display: flex; align-items: center; overflow: hidden; position: relative;
-      }
-      .bg-circle-1 {
-        position: absolute; width: 800px; height: 800px; border-radius: 50%;
-        background: radial-gradient(circle, rgba(255,255,255,0.06) 0%, transparent 70%); top: -200px; right: -200px;
-      }
-      
-      .left-col { width: 720px; position: relative; z-index: 10; padding-left: 80px; }
-      
-      .mock-ui {
-        width: 720px; height: 480px; background: ${theme.uiBg};
-        border-radius: 16px; box-shadow: 0 30px 60px rgba(0,0,0,0.3);
-        padding: 32px; box-sizing: border-box; display: flex; flex-direction: column;
-      }
-      .mock-topbar { display: flex; gap: 24px; margin-bottom: 32px; align-items: center; }
-      .mock-search { flex: 1; height: 48px; background: ${theme.uiBorder}; border-radius: 24px; }
-      .mock-btn { width: 80px; height: 48px; background: ${theme.bgMain}; border-radius: 24px; }
-      
-      .mock-content { display: flex; gap: 24px; flex: 1; }
-      .mock-col { flex: 1; display: flex; flex-direction: column; gap: 24px; }
-      
-      .mock-card { background: white; border-radius: 12px; padding: 24px; border: 1px solid ${theme.uiBorder}; box-shadow: 0 4px 6px rgba(0,0,0,0.02); }
-      .mock-card-header { display: flex; gap: 16px; margin-bottom: 24px; }
-      .mock-card-line-1 { height: 10px; width: 80px; background: ${theme.bgMain}; border-radius: 5px; }
-      .mock-card-line-2 { height: 10px; width: 140px; background: #cbd5e1; border-radius: 5px; margin-top: 6px;}
-      
-      .mock-item { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
-      .mock-icon { width: 32px; height: 32px; border-radius: 50%; }
-      .mock-icon.c1 { background: ${theme.accent}; }
-      .mock-icon.c2 { background: ${theme.green}; }
-      .mock-icon.c3 { background: ${theme.red}; }
-      .mock-icon.c4 { background: #3b82f6; }
-      .mock-icon.c5 { background: ${theme.purple}; }
-      .mock-icon.c6 { background: #ec4899; }
-      .mock-icon.c7 { background: #14b8a6; }
-      
-      .mock-lines { flex: 1; }
-      .mock-line-1 { height: 10px; width: 100%; background: #475569; border-radius: 5px; margin-bottom: 10px; }
-      .mock-line-2 { height: 8px; width: 60%; background: #94a3b8; border-radius: 4px; }
-
-      .right-col { flex: 1; padding-left: 80px; z-index: 10; display: flex; flex-direction: column; justify-content: center; }
-      .logo-row { display: flex; align-items: center; gap: 20px; margin-bottom: 16px; }
-      .title { color: white; font-size: 72px; font-weight: 900; margin: 0; letter-spacing: -1.5px; }
-      .subtitle { color: ${theme.textLight}; font-size: 28px; font-weight: 700; margin: 0 0 12px 0; }
-      .subtitle-zh { color: rgba(255, 255, 255, 0.7); font-size: 24px; font-weight: 500; margin: 0 0 48px 0; }
-      
-      .features-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 32px; }
-      .feature { display: flex; align-items: center; gap: 16px; color: white; font-size: 20px; font-weight: 600; }
-      .f-icon { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; }
-      .f-icon svg { width: 20px; height: 20px; fill: white; }
-    </style>
-  </head>
-  <body>
-    <div class="bg-circle-1"></div>
-    
-    <div class="left-col">
-      <div class="mock-ui">
-        <div class="mock-topbar">
-          <div class="mock-search"></div>
-          <div class="mock-btn"></div>
-        </div>
-        <div class="mock-content">
-          <div class="mock-col">
-            <div class="mock-card">
-              <div class="mock-card-header"><div class="mock-card-line-1"></div><div class="mock-card-line-2"></div></div>
-              <div class="mock-item"><div class="mock-icon c1"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-              <div class="mock-item"><div class="mock-icon c2"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-              <div class="mock-item"><div class="mock-icon c3"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-              <div class="mock-item" style="margin-bottom:0;"><div class="mock-icon c4"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-            </div>
-          </div>
-          <div class="mock-col">
-            <div class="mock-card">
-              <div class="mock-card-header"><div class="mock-card-line-1" style="background:${theme.green};"></div><div class="mock-card-line-2"></div></div>
-              <div class="mock-item"><div class="mock-icon c5"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-              <div class="mock-item"><div class="mock-icon c6"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-              <div class="mock-item" style="margin-bottom:0;"><div class="mock-icon c7"></div><div class="mock-lines"><div class="mock-line-1"></div><div class="mock-line-2"></div></div></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    
-    <div class="right-col">
-      <div class="logo-row">
-        ${iconSvgDark}
-        <h1 class="title">QuickMark</h1>
-      </div>
-      <div class="subtitle">Smart Bookmark Manager</div>
-      <div class="subtitle-zh">新标签页智能书签管理器</div>
-      
-      <div class="features-grid">
-        <div class="feature"><div class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></div>One-Click Save</div>
-        <div class="feature"><div class="f-icon"><svg viewBox="0 0 24 24"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg></div>Tags System</div>
-        <div class="feature"><div class="f-icon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18V3H3zm16 16H5V5h14v14zM11 7h2v2h-2zM7 7h2v2H7zm8 0h2v2h-2z"/></svg></div>Smart Groups</div>
-        <div class="feature"><div class="f-icon"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></div>Instant Search</div>
-        <div class="feature"><div class="f-icon"><svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg></div>Cloud Sync</div>
-        <div class="feature"><div class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg></div>Dark Mode</div>
-      </div>
-    </div>
-  </body>
-  </html>`;
-
-  await page.setContent(marqueeHtml, { waitUntil: 'load' });
-  await page.screenshot({ path: path.join(assetsDir, 'promo_marquee_1400x560.png'), type: 'png' });
-
-  // 3. Generate screenshot wraps (1280x800) with beautiful backgrounds
-  console.log('Generating wrapped screenshots (1280x800)...');
-  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
-  
-  const generateWrappedScreenshot = async (imgSrc, filename, title, subtitle) => {
-    const wrapHtml = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap');
-        body {
-          margin: 0; width: 1280px; height: 800px;
-          background: ${theme.bgGradient};
-          font-family: 'Inter', sans-serif;
-          display: flex; flex-direction: column; align-items: center;
-          padding-top: 60px; box-sizing: border-box;
-        }
-        .text-container { text-align: center; margin-bottom: 40px; }
-        .title { color: ${theme.text}; font-size: 48px; font-weight: 800; margin: 0 0 12px 0; }
-        .subtitle { color: #4338ca; font-size: 24px; font-weight: 500; margin: 0; }
-        .img-wrapper {
-          width: 1040px; height: 585px; /* 16:9 ratio */
-          border-radius: 16px;
-          box-shadow: 0 30px 60px -15px rgba(0,0,0,0.3), 0 0 0 1px rgba(255,255,255,0.5);
-          overflow: hidden;
-        }
-        .img-wrapper img { width: 100%; height: 100%; object-fit: cover; object-position: left top; }
-      </style>
-    </head>
-    <body>
-      <div class="text-container">
-        <h1 class="title">${title}</h1>
-        <p class="subtitle">${subtitle}</p>
-      </div>
-      <div class="img-wrapper">
-        <img src="${imgSrc}">
-      </div>
-    </body>
-    </html>`;
-    
-    await page.setContent(wrapHtml, { waitUntil: 'load' });
-    await page.screenshot({ path: path.join(assetsDir, filename), type: 'png' });
-  };
-
-  await generateWrappedScreenshot(img1, '1_dashboard.png', 'Beautiful New Tab Dashboard', 'Organize your bookmarks with cards or list views');
-  await generateWrappedScreenshot(img2, '2_smart_tags.png', 'Smart Tags & Custom Groups', 'Find any page instantly with powerful categorization');
-  await generateWrappedScreenshot(img3, '3_batch_mode.png', 'Powerful Batch Operations', 'Easily manage hundreds of bookmarks at once');
-  await generateWrappedScreenshot(img4, '4_cloud_sync.png', 'Google Cloud Sync', 'Automatically sync your bookmarks across all devices');
-
-  console.log('✅ All store assets generated successfully!');
-  await browser.close();
+function ensureDirectory(directory) {
+  fs.mkdirSync(directory, { recursive: true });
 }
 
-generatePromos().catch(console.error);
+function imageDataUrl(filePath) {
+  return `data:image/png;base64,${fs.readFileSync(filePath, 'base64')}`;
+}
+
+function bufferDataUrl(buffer) {
+  return `data:image/png;base64,${buffer.toString('base64')}`;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function createSampleData(locale) {
+  const now = Date.now();
+  const isChinese = locale === 'zh_CN';
+  const groups = [
+    { id: 'group_research', name: isChinese ? 'AI 研究' : 'AI Research', updatedAt: now },
+    { id: 'group_development', name: isChinese ? '开发工具' : 'Developer Tools', updatedAt: now },
+    { id: 'group_design', name: isChinese ? '设计灵感' : 'Design & Inspiration', updatedAt: now },
+    { id: 'group_reading', name: isChinese ? '稍后阅读' : 'Reading List', updatedAt: now }
+  ];
+  const entries = [
+    ['openai', 'OpenAI Research', 'https://openai.com/research/', faviconUrls.openai, 'group_research', ['AI', 'Research']],
+    ['anthropic', 'Anthropic Research', 'https://www.anthropic.com/research', faviconUrls.anthropic, 'group_research', ['AI', 'Safety']],
+    ['deepmind', 'Google DeepMind', 'https://deepmind.google/research/', faviconUrls.deepmind, 'group_research', ['AI']],
+    ['github', 'GitHub', 'https://github.com/', faviconUrls.github, 'group_development', ['Code']],
+    ['mdn', 'MDN Web Docs', 'https://developer.mozilla.org/en-US/', faviconUrls.mdn, 'group_development', ['Docs']],
+    ['stackoverflow', 'Stack Overflow', 'https://stackoverflow.com/', faviconUrls.stackOverflow, 'group_development', ['Q&A']],
+    ['vercel', 'Vercel Documentation', 'https://vercel.com/docs', faviconUrls.vercel, 'group_development', ['Docs']],
+    ['figma', 'Figma Community', 'https://www.figma.com/community', faviconUrls.figma, 'group_design', ['Design']],
+    ['awwwards', 'Awwwards', 'https://www.awwwards.com/', faviconUrls.awwwards, 'group_design', ['Inspiration']],
+    ['smashing', 'Smashing Magazine', 'https://www.smashingmagazine.com/', faviconUrls.smashing, 'group_design', ['UX']],
+    ['hackernews', 'Hacker News', 'https://news.ycombinator.com/', faviconUrls.hackerNews, 'group_reading', ['News']],
+    ['react', 'React Blog', 'https://react.dev/blog', faviconUrls.react, 'group_reading', ['Frontend']]
+  ];
+  const groupNames = Object.fromEntries(groups.map(group => [group.id, group.name]));
+  const bookmarks = entries.map((entry, index) => ({
+    id: `bookmark_${entry[0]}`,
+    title: entry[1],
+    url: entry[2],
+    favicon: entry[3],
+    groupId: entry[4],
+    group: groupNames[entry[4]],
+    tags: entry[5],
+    note: '',
+    clickCount: 16 - index,
+    lastActiveAt: now - index * 60 * 60 * 1000,
+    lastSavedAt: now - index * 2 * 60 * 60 * 1000,
+    createdAt: now - (index + 7) * 24 * 60 * 60 * 1000,
+    updatedAt: now - index * 60 * 60 * 1000
+  }));
+  const sessions = [
+    {
+      id: 'window_release',
+      title: isChinese ? '前端发布检查' : 'Frontend release checklist',
+      tabs: [
+        { title: 'GitHub', url: 'https://github.com/', favicon: faviconUrls.github },
+        { title: 'Vercel Documentation', url: 'https://vercel.com/docs', favicon: faviconUrls.vercel },
+        { title: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/', favicon: faviconUrls.mdn },
+        { title: 'Stack Overflow', url: 'https://stackoverflow.com/', favicon: faviconUrls.stackOverflow }
+      ],
+      createdAt: now - 2 * 24 * 60 * 60 * 1000,
+      updatedAt: now - 35 * 60 * 1000,
+      lastOpenedAt: now - 35 * 60 * 1000
+    },
+    {
+      id: 'window_research',
+      title: isChinese ? 'AI 研究资料' : 'AI research reading',
+      tabs: [
+        { title: 'OpenAI Research', url: 'https://openai.com/research/', favicon: faviconUrls.openai },
+        { title: 'Anthropic Research', url: 'https://www.anthropic.com/research', favicon: faviconUrls.anthropic },
+        { title: 'Google DeepMind', url: 'https://deepmind.google/research/', favicon: faviconUrls.deepmind }
+      ],
+      createdAt: now - 5 * 24 * 60 * 60 * 1000,
+      updatedAt: now - 20 * 60 * 60 * 1000,
+      lastOpenedAt: now - 20 * 60 * 60 * 1000
+    }
+  ];
+  const recentVisits = entries.slice(0, 9).map((entry, index) => ({
+    title: entry[1],
+    url: entry[2],
+    favicon: entry[3],
+    visitCount: 18 - index,
+    firstVisitedAt: now - (index + 5) * 24 * 60 * 60 * 1000,
+    lastVisitedAt: now - (index + 1) * 20 * 60 * 1000
+  }));
+
+  return {
+    bookmarks,
+    groups,
+    groupOrder: groups.map(group => group.id),
+    pinnedGroups: ['group_research'],
+    collapsedGroups: [],
+    savedWindows: sessions,
+    windowTrash: [],
+    bookmarkTrash: [],
+    recentVisits,
+    historySortMode: 'recent',
+    linkDisplayMode: 'card',
+    sortMode: 'recent',
+    lang: locale,
+    theme: 'light',
+    sidebarCollapsed: false,
+    autoSyncEnabled: true,
+    lastSyncTime: now - 12 * 60 * 1000
+  };
+}
+
+async function waitForExtensionReady(page) {
+  await page.waitForFunction(() => (
+    document.querySelectorAll('.bookmark-card').length >= 8 &&
+    document.querySelector('#embeddedSettingsRoot')?.children.length > 0
+  ), { timeout: 20000 });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+}
+
+async function seedExtension(page, locale) {
+  const sampleData = createSampleData(locale);
+  await page.evaluate(async data => {
+    await chrome.storage.local.clear();
+    await chrome.storage.local.set(data);
+  }, sampleData);
+  await page.reload({ waitUntil: 'load' });
+  await waitForExtensionReady(page);
+}
+
+async function openSampleTabs(browser) {
+  const pages = [
+    ['https://github.com/', 'GitHub'],
+    ['https://developer.mozilla.org/en-US/docs/Web/JavaScript', 'JavaScript | MDN'],
+    ['https://react.dev/', 'React'],
+    ['https://vercel.com/docs', 'Vercel Documentation'],
+    ['https://stackoverflow.com/questions', 'Newest Questions - Stack Overflow']
+  ];
+  await Promise.all(pages.map(async ([url, title]) => {
+    const page = await browser.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+    await page.evaluate(value => {
+      document.title = value;
+    }, title).catch(() => {});
+  }));
+}
+
+async function captureView(page, view) {
+  await page.bringToFront();
+  await page.evaluate(activeView => {
+    setActiveView(activeView);
+  }, view);
+  if (view === 'current') {
+    await page.waitForFunction(() => (
+      document.querySelectorAll('#currentWindowList .selectable-link-row').length >= 4
+    ), { timeout: 10000 });
+  } else if (view === 'saved') {
+    await page.waitForSelector('#savedWindowsList .saved-window-card');
+  } else if (view === 'recent') {
+    await page.waitForFunction(() => (
+      document.querySelectorAll('#recentVisitsList .selectable-link-row').length >= 6
+    ));
+  } else if (view === 'settings') {
+    await page.waitForSelector('#syncAccountSection');
+    await page.evaluate(() => {
+      document.querySelector('#syncAccountSection').scrollIntoView({ block: 'center' });
+    });
+  } else {
+    await page.waitForSelector('#masonry .bookmark-card');
+  }
+  await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  return page.screenshot({ type: 'png', fullPage: false, omitBackground: false });
+}
+
+async function renderHtml(page, html, outputPath, viewport) {
+  await page.setViewport(viewport);
+  await page.setContent(html, { waitUntil: 'load' });
+  await page.waitForFunction(() => (
+    [...document.images].every(image => image.complete && image.naturalWidth > 0)
+  ));
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await page.screenshot({
+    path: outputPath,
+    type: 'png',
+    fullPage: false,
+    omitBackground: false
+  });
+}
+
+function screenshotHtml(locale, content, imageUrl, iconUrl) {
+  return `<!DOCTYPE html>
+<html lang="${locale === 'zh_CN' ? 'zh-CN' : 'en'}">
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+    body {
+      background: #eef3f8;
+      color: #172033;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      letter-spacing: 0;
+    }
+    .header {
+      height: 152px;
+      padding: 32px 80px 24px;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      align-items: center;
+      gap: 36px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand img { width: 50px; height: 50px; border-radius: 10px; }
+    .brand-name { font-size: 25px; line-height: 1; font-weight: 750; }
+    .badge {
+      display: inline-flex;
+      margin-top: 8px;
+      color: #3159a6;
+      font-size: 11px;
+      line-height: 1.2;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .copy { min-width: 0; }
+    h1 { margin: 0; font-size: 35px; line-height: 1.16; font-weight: 760; letter-spacing: 0; }
+    p { margin: 9px 0 0; color: #596579; font-size: 18px; line-height: 1.35; }
+    .stage {
+      width: 1120px;
+      height: 630px;
+      margin: 0 auto;
+      border: 1px solid #ccd5e1;
+      border-radius: 8px 8px 0 0;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: 0 22px 52px rgba(34, 48, 72, 0.18);
+    }
+    .stage img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="${iconUrl}" alt="">
+      <div>
+        <div class="brand-name">QuickMark</div>
+        <div class="badge">${escapeHtml(content.badge)}</div>
+      </div>
+    </div>
+    <div class="copy">
+      <h1>${escapeHtml(content.active.title)}</h1>
+      <p>${escapeHtml(content.active.subtitle)}</p>
+    </div>
+  </header>
+  <main class="stage"><img src="${imageUrl}" alt=""></main>
+</body>
+</html>`;
+}
+
+function promoSmallHtml(content, screenshotUrl, iconUrl) {
+  return `<!DOCTYPE html>
+<html lang="${content === localeContent.zh_CN ? 'zh-CN' : 'en'}">
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 440px; height: 280px; overflow: hidden; }
+    body {
+      position: relative;
+      background: #eef3f8;
+      color: #172033;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      letter-spacing: 0;
+    }
+    .brand { position: absolute; top: 24px; left: 28px; display: flex; align-items: center; gap: 11px; z-index: 2; }
+    .brand img { width: 43px; height: 43px; border-radius: 9px; }
+    .brand strong { font-size: 27px; line-height: 1; }
+    .copy { position: absolute; top: 88px; left: 28px; width: 190px; z-index: 2; }
+    .copy h1 { margin: 0; font-size: 23px; line-height: 1.24; letter-spacing: 0; }
+    .copy p { margin: 10px 0 0; color: #596579; font-size: 13px; line-height: 1.45; }
+    .accent { position: absolute; left: 0; bottom: 0; width: 12px; height: 100%; background: #4f7edb; }
+    .app {
+      position: absolute;
+      top: 87px;
+      left: 225px;
+      width: 420px;
+      height: 236px;
+      border: 1px solid #c7d1df;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #fff;
+      box-shadow: 0 18px 38px rgba(34, 48, 72, 0.22);
+    }
+    .app img { width: 100%; height: 100%; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <div class="accent"></div>
+  <div class="brand"><img src="${iconUrl}" alt=""><strong>QuickMark</strong></div>
+  <div class="copy">
+    <h1>${escapeHtml(content.promoTitle)}</h1>
+    <p>${escapeHtml(content.promoSubtitle)}</p>
+  </div>
+  <div class="app"><img src="${screenshotUrl}" alt=""></div>
+</body>
+</html>`;
+}
+
+function promoMarqueeHtml(content, screenshotUrl, iconUrl) {
+  const features = content.promoFeatures
+    .map(feature => `<span><i></i>${escapeHtml(feature)}</span>`)
+    .join('');
+  return `<!DOCTYPE html>
+<html lang="${content === localeContent.zh_CN ? 'zh-CN' : 'en'}">
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 1400px; height: 560px; overflow: hidden; }
+    body {
+      position: relative;
+      background: #eef3f8;
+      color: #172033;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      letter-spacing: 0;
+    }
+    .bar { position: absolute; inset: 0 auto 0 0; width: 18px; background: #4f7edb; }
+    .copy { position: absolute; left: 82px; top: 66px; width: 440px; }
+    .brand { display: flex; align-items: center; gap: 16px; }
+    .brand img { width: 62px; height: 62px; border-radius: 13px; }
+    .brand strong { font-size: 40px; line-height: 1; }
+    h1 { margin: 45px 0 0; font-size: 47px; line-height: 1.14; letter-spacing: 0; }
+    p { margin: 20px 0 0; color: #596579; font-size: 21px; line-height: 1.5; }
+    .features { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 30px; }
+    .features span { display: inline-flex; align-items: center; gap: 8px; color: #344156; font-size: 15px; font-weight: 650; }
+    .features i { width: 8px; height: 8px; border-radius: 50%; background: #f1b341; }
+    .app {
+      position: absolute;
+      left: 570px;
+      top: 54px;
+      width: 900px;
+      height: 506px;
+      border: 1px solid #c7d1df;
+      border-radius: 8px 0 0 0;
+      overflow: hidden;
+      background: #fff;
+      box-shadow: 0 24px 56px rgba(34, 48, 72, 0.24);
+    }
+    .app img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <div class="bar"></div>
+  <section class="copy">
+    <div class="brand"><img src="${iconUrl}" alt=""><strong>QuickMark</strong></div>
+    <h1>${escapeHtml(content.promoTitle)}</h1>
+    <p>${escapeHtml(content.promoSubtitle)}</p>
+    <div class="features">${features}</div>
+  </section>
+  <div class="app"><img src="${screenshotUrl}" alt=""></div>
+</body>
+</html>`;
+}
+
+async function generateAssets() {
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quickmark-webstore-'));
+  const iconUrl = imageDataUrl(path.join(extensionDir, 'icon128.png'));
+  const rawScreenshots = {};
+  let browser;
+
+  try {
+    browser = await puppeteer.launch({
+      headless: true,
+      userDataDir: profileDir,
+      args: [
+        `--disable-extensions-except=${extensionDir}`,
+        `--load-extension=${extensionDir}`,
+        '--no-first-run',
+        '--no-default-browser-check'
+      ]
+    });
+    const extensionPage = await browser.newPage();
+    await extensionPage.setViewport(rawViewport);
+    await extensionPage.goto(extensionUrl, { waitUntil: 'load' });
+    console.log('Seeding English sample data');
+    await seedExtension(extensionPage, 'en');
+    console.log('Opening current-window sample tabs');
+    await openSampleTabs(browser);
+
+    for (const [locale, content] of Object.entries(localeContent)) {
+      if (locale !== 'en') {
+        console.log(`Seeding ${locale} sample data`);
+        await seedExtension(extensionPage, locale);
+      }
+      rawScreenshots[locale] = {};
+      for (const item of content.screenshots) {
+        console.log(`Capturing ${locale}/${item.view}`);
+        rawScreenshots[locale][item.view] = await captureView(extensionPage, item.view);
+      }
+    }
+
+    const renderPage = await browser.newPage();
+    for (const [locale, content] of Object.entries(localeContent)) {
+      const outputDir = path.join(assetsDir, 'screenshots', locale);
+      fs.rmSync(outputDir, { recursive: true, force: true });
+      ensureDirectory(outputDir);
+      for (const item of content.screenshots) {
+        console.log(`Rendering screenshots/${locale}/${item.file}`);
+        const html = screenshotHtml(
+          locale,
+          { ...content, active: item },
+          bufferDataUrl(rawScreenshots[locale][item.view]),
+          iconUrl
+        );
+        await renderHtml(renderPage, html, path.join(outputDir, item.file), listingViewport);
+      }
+    }
+
+    const promoDir = path.join(assetsDir, 'promos');
+    fs.rmSync(promoDir, { recursive: true, force: true });
+    ensureDirectory(promoDir);
+    for (const [locale, content] of Object.entries(localeContent)) {
+      const screenshotUrl = bufferDataUrl(rawScreenshots[locale].bookmarks);
+      console.log(`Rendering promo-small-${locale}`);
+      await renderHtml(
+        renderPage,
+        promoSmallHtml(content, screenshotUrl, iconUrl),
+        path.join(promoDir, `promo-small-${locale}-440x280.png`),
+        { width: 440, height: 280, deviceScaleFactor: 1 }
+      );
+      console.log(`Rendering promo-marquee-${locale}`);
+      await renderHtml(
+        renderPage,
+        promoMarqueeHtml(content, screenshotUrl, iconUrl),
+        path.join(promoDir, `promo-marquee-${locale}-1400x560.png`),
+        { width: 1400, height: 560, deviceScaleFactor: 1 }
+      );
+    }
+  } finally {
+    if (browser) await browser.close();
+    fs.rmSync(profileDir, { recursive: true, force: true });
+  }
+}
+
+generateAssets()
+  .then(() => {
+    console.log(`Chrome Web Store assets generated in ${assetsDir}`);
+  })
+  .catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });

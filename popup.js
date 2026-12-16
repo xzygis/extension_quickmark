@@ -1,11 +1,24 @@
+const dataApi = window.QuickMarkData;
+
 const messages = {
   bookmarked: { en: 'Bookmarked', zh: '已收藏' },
-  unbookmarked: { en: 'Removed', zh: '已取消收藏' },
+  unbookmarked: { en: 'Removed from bookmarks', zh: '已取消收藏' },
   cannotGetPage: { en: 'Cannot get page', zh: '无法获取页面' },
   pageNotSupported: { en: 'Page not supported', zh: '不支持此页面' }
 };
 
 let userLang = 'auto';
+
+function applyTheme(theme) {
+  const effectiveTheme = theme === 'auto'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : theme;
+  if (effectiveTheme === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
 
 function getEffectiveLang() {
   if (userLang === 'auto') {
@@ -47,8 +60,9 @@ function generateGroupId() {
   return 'grp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
 }
 
-chrome.storage.local.get({ language: 'auto' }, function(settings) {
-  userLang = settings.language;
+chrome.storage.local.get({ lang: 'auto', language: 'auto', theme: 'light' }, function(settings) {
+  userLang = settings.lang || settings.language;
+  applyTheme(settings.theme);
   
   chrome.tabs.query({active: true, currentWindow: true}, function(tabs) {
   const tab = tabs[0];
@@ -62,16 +76,30 @@ chrome.storage.local.get({ language: 'auto' }, function(settings) {
     return;
   }
 
-  chrome.storage.local.get({ bookmarks: [], groups: [], deletedUrls: {} }, function(data) {
+  chrome.storage.local.get({ bookmarks: [], groups: [], deletedUrls: {}, bookmarkTrash: [] }, function(data) {
     const bookmarks = data.bookmarks;
     const groups = data.groups || [];
     const deletedUrls = data.deletedUrls || {};
-    const idx = bookmarks.findIndex(b => b.url === tab.url);
+    const canonicalUrl = dataApi.canonicalizeUrl(tab.url);
+    const existing = bookmarks.find(b =>
+      (b.canonicalUrl || dataApi.canonicalizeUrl(b.url)) === canonicalUrl
+    );
     
-    if (idx !== -1) {
-      const removed = bookmarks.splice(idx, 1)[0];
-      deletedUrls[removed.url] = Date.now();
-      chrome.storage.local.set({ bookmarks, deletedUrls }, function() {
+    if (existing) {
+      const deletedAt = Date.now();
+      const result = dataApi.moveBookmarksToTrash(
+        bookmarks,
+        data.bookmarkTrash,
+        [existing.id],
+        deletedAt
+      );
+      deletedUrls[existing.url] = deletedAt;
+      deletedUrls[canonicalUrl] = deletedAt;
+      chrome.storage.local.set({
+        bookmarks: result.bookmarks,
+        bookmarkTrash: result.trash,
+        deletedUrls
+      }, function() {
         showToast('remove', 'unbookmarked');
       });
     } else {
@@ -100,7 +128,7 @@ chrome.storage.local.get({ language: 'auto' }, function(settings) {
         targetGroupId = existingGroup.id;
       }
 
-      bookmarks.push({
+      const result = dataApi.upsertBookmark(bookmarks, {
         id: Date.now() + Math.random().toString(36).substr(2, 5),
         url: tab.url,
         title: tab.title,
@@ -114,7 +142,7 @@ chrome.storage.local.get({ language: 'auto' }, function(settings) {
         updatedAt: Date.now()
       });
       
-      chrome.storage.local.set({ bookmarks, groups }, function() {
+      chrome.storage.local.set({ bookmarks: result.bookmarks, groups }, function() {
         showToast('success', 'bookmarked');
       });
     }

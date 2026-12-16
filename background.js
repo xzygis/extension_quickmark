@@ -1,3 +1,5 @@
+importScripts('data.js');
+
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCPJVkFAE9QVXyit0Bm5SEUFdCoGtA5kVA",
   authDomain: "qubittool.firebaseapp.com",
@@ -7,7 +9,6 @@ const FIREBASE_CONFIG = {
   appId: "1:169990336049:web:7a0812b54db215caa5af10"
 };
 
-const CHROME_CLIENT_ID = "169990336049-2qbinsm16kduu9f5k1uq514103gujf1b.apps.googleusercontent.com";
 const WEB_CLIENT_ID = "169990336049-dtvmv1si491fnnu3sf5g334coooeg02c.apps.googleusercontent.com";
 const FIRESTORE_BASE_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents`;
 const SYNC_ALARM_NAME = 'quickmark-daily-sync';
@@ -15,10 +16,6 @@ const SYNC_INTERVAL_MINUTES = 60 * 12;
 
 let currentUser = null;
 let idToken = null;
-
-function isEdgeBrowser() {
-  return navigator.userAgent.includes('Edg/');
-}
 
 function generateGroupId() {
   return 'grp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
@@ -180,6 +177,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     clearCloudData().then(() => sendResponse({ success: true })).catch(err => sendResponse({ error: err.message }));
     return true;
   }
+
 });
 
 async function initAuth() {
@@ -210,58 +208,25 @@ async function initAuth() {
 }
 
 async function signInWithGoogle() {
-  if (isEdgeBrowser()) {
-    return signInWithWebAuthFlow();
-  }
-  
-  try {
-    return await signInWithChromeIdentity();
-  } catch (err) {
-    console.log('[Auth] Chrome identity failed, falling back to web auth flow:', err.message);
-    return signInWithWebAuthFlow();
-  }
-}
-
-async function signInWithChromeIdentity() {
-  return new Promise((resolve, reject) => {
-    chrome.identity.getAuthToken({ interactive: true }, async (token) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      
-      if (!token) {
-        reject(new Error('No token received'));
-        return;
-      }
-      
-      try {
-        const credential = await exchangeGoogleToken(token, false);
-        resolve(credential);
-      } catch (error) {
-        reject(error);
-      }
-    });
-  });
+  return signInWithWebAuthFlow();
 }
 
 async function signInWithWebAuthFlow() {
   const redirectUri = chrome.identity.getRedirectURL();
-  const scopes = ['openid', 'email', 'profile'].join(' ');
+  const state = crypto.randomUUID();
   
   console.log('[Auth] Redirect URI:', redirectUri);
   console.log('[Auth] Using Web Client ID for launchWebAuthFlow');
   
-  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  authUrl.searchParams.set('client_id', WEB_CLIENT_ID);
-  authUrl.searchParams.set('redirect_uri', redirectUri);
-  authUrl.searchParams.set('response_type', 'token');
-  authUrl.searchParams.set('scope', scopes);
-  authUrl.searchParams.set('prompt', 'select_account');
+  const authUrl = QuickMarkData.buildGoogleAuthUrl(
+    WEB_CLIENT_ID,
+    redirectUri,
+    state
+  );
   
   return new Promise((resolve, reject) => {
     chrome.identity.launchWebAuthFlow(
-      { url: authUrl.toString(), interactive: true },
+      { url: authUrl, interactive: true },
       async (responseUrl) => {
         if (chrome.runtime.lastError) {
           console.error('[Auth] WebAuthFlow error:', chrome.runtime.lastError.message);
@@ -275,16 +240,11 @@ async function signInWithWebAuthFlow() {
         }
         
         try {
-          const url = new URL(responseUrl);
-          const hashParams = new URLSearchParams(url.hash.substring(1));
-          const accessToken = hashParams.get('access_token');
-          
-          if (!accessToken) {
-            reject(new Error('No access token in response'));
-            return;
-          }
-          
-          const credential = await exchangeGoogleToken(accessToken, true);
+          const accessToken = QuickMarkData.parseGoogleAuthResponse(
+            responseUrl,
+            state
+          );
+          const credential = await exchangeGoogleToken(accessToken);
           resolve(credential);
         } catch (error) {
           reject(error);
@@ -294,11 +254,9 @@ async function signInWithWebAuthFlow() {
   });
 }
 
-async function exchangeGoogleToken(googleAccessToken, useWebAuthFlow = false) {
-  const requestUri = useWebAuthFlow 
-    ? chrome.identity.getRedirectURL()
-    : `https://${chrome.runtime.id}.chromiumapp.org/`;
-  
+async function exchangeGoogleToken(googleAccessToken) {
+  const requestUri = chrome.identity.getRedirectURL();
+
   const response = await fetch(
     `https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${FIREBASE_CONFIG.apiKey}`,
     {
@@ -416,26 +374,7 @@ async function getValidToken() {
 async function signOut() {
   currentUser = null;
   idToken = null;
-  
-  if (!isEdgeBrowser()) {
-    try {
-      const token = await new Promise((resolve) => {
-        chrome.identity.getAuthToken({ interactive: false }, resolve);
-      });
-      if (token) {
-        await fetch(`https://accounts.google.com/o/oauth2/revoke?token=${token}`);
-        await new Promise((resolve) => {
-          chrome.identity.removeCachedAuthToken({ token }, resolve);
-        });
-      }
-      await new Promise((resolve) => {
-        chrome.identity.clearAllCachedAuthTokens(resolve);
-      });
-    } catch (e) {
-      console.warn('[Auth] Error during sign out:', e);
-    }
-  }
-  
+
   await chrome.storage.local.remove([
     'firebaseUser', 
     'firebaseToken', 
@@ -474,7 +413,7 @@ async function ensureUserDocument() {
   }
 }
 
-async function syncBookmarksToCloud(bookmarks, groups = [], groupOrder = [], deletedUrls = {}, pinnedGroups = []) {
+async function syncBookmarksToCloud(bookmarks, groups = [], groupOrder = [], deletedUrls = {}, pinnedGroups = [], savedWindows = []) {
   if (!currentUser) {
     throw new Error('Not authenticated');
   }
@@ -518,6 +457,32 @@ async function syncBookmarksToCloud(bookmarks, groups = [], groupOrder = [], del
       }
     }
   }));
+
+  const savedWindowsData = savedWindows.map(session => ({
+    mapValue: {
+      fields: {
+        id: { stringValue: session.id },
+        title: { stringValue: session.title || '' },
+        tabs: {
+          arrayValue: {
+            values: session.tabs.map(tab => ({
+              mapValue: {
+                fields: {
+                  url: { stringValue: tab.url },
+                  canonicalUrl: { stringValue: tab.canonicalUrl || QuickMarkData.canonicalizeUrl(tab.url) },
+                  title: { stringValue: tab.title || '' },
+                  favicon: { stringValue: tab.favicon || '' }
+                }
+              }
+            }))
+          }
+        },
+        createdAt: { integerValue: String(session.createdAt || Date.now()) },
+        updatedAt: { integerValue: String(session.updatedAt || 0) },
+        lastOpenedAt: { integerValue: String(session.lastOpenedAt || 0) }
+      }
+    }
+  }));
   
   const response = await fetch(bookmarksDocUrl, {
     method: 'PATCH',
@@ -532,6 +497,7 @@ async function syncBookmarksToCloud(bookmarks, groups = [], groupOrder = [], del
         groupOrder: { arrayValue: { values: groupOrder.map(g => ({ stringValue: g })) } },
         pinnedGroups: { arrayValue: { values: (pinnedGroups || []).map(g => ({ stringValue: g })) } },
         deletedUrls: { arrayValue: { values: deletedUrlsData } },
+        savedWindows: { arrayValue: { values: savedWindowsData } },
         updatedAt: { timestampValue: new Date().toISOString() },
         deviceId: { stringValue: await getDeviceId() }
       }
@@ -566,7 +532,10 @@ async function updateTabBadge(tabId, url) {
   }
 
   const data = await chrome.storage.local.get({ bookmarks: [] });
-  const isBookmarked = data.bookmarks.some(b => b.url === url);
+  const canonicalUrl = QuickMarkData.canonicalizeUrl(url);
+  const isBookmarked = data.bookmarks.some(b =>
+    (b.canonicalUrl || QuickMarkData.canonicalizeUrl(b.url)) === canonicalUrl
+  );
 
   if (isBookmarked) {
     chrome.action.setIcon({
@@ -610,8 +579,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.status === 'complete') {
     updateTabBadge(tabId, tab.url);
-    
-    // Automatically update bookmark access stats if the URL matches a bookmark
+
     if (changeInfo.status === 'complete' && tab.url) {
       updateBookmarkVisit(tab.url);
     }
@@ -620,22 +588,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 async function updateBookmarkVisit(url) {
   // Normalize URL to handle trailing slashes etc.
-  const normalize = (u) => {
-    try {
-      const urlObj = new URL(u);
-      return urlObj.origin + urlObj.pathname.replace(/\/$/, '') + urlObj.search;
-    } catch (e) {
-      return u;
-    }
-  };
-
-  const normalizedUrl = normalize(url);
+  const normalizedUrl = QuickMarkData.canonicalizeUrl(url);
   const data = await chrome.storage.local.get({ bookmarks: [] });
   const bookmarks = data.bookmarks;
   
   let changed = false;
   bookmarks.forEach(b => {
-    if (normalize(b.url) === normalizedUrl) {
+    if ((b.canonicalUrl || QuickMarkData.canonicalizeUrl(b.url)) === normalizedUrl) {
       b.clickCount = (b.clickCount || 0) + 1;
       b.lastActiveAt = Date.now();
       changed = true;
@@ -674,7 +633,7 @@ async function fetchBookmarksFromCloud() {
   });
   
   if (response.status === 404) {
-    return { bookmarks: [], groups: [], groupOrder: [], pinnedGroups: [] };
+    return { bookmarks: [], groups: [], groupOrder: [], pinnedGroups: [], savedWindows: [] };
   }
   
   if (!response.ok) {
@@ -685,7 +644,7 @@ async function fetchBookmarksFromCloud() {
   const data = await response.json();
   
   if (!data.fields) {
-    return { bookmarks: [], groups: [], groupOrder: [], pinnedGroups: [], deletedUrls: {} };
+    return { bookmarks: [], groups: [], groupOrder: [], pinnedGroups: [], deletedUrls: {}, savedWindows: [] };
   }
   
   const bookmarks = (data.fields.bookmarks?.arrayValue?.values || []).map(item => {
@@ -726,8 +685,30 @@ async function fetchBookmarksFromCloud() {
       deletedUrls[url] = deletedAt;
     }
   });
+
+  const savedWindows = (data.fields.savedWindows?.arrayValue?.values || [])
+    .map(item => {
+      const fields = item.mapValue?.fields || {};
+      return QuickMarkData.normalizeSession({
+        id: fields.id?.stringValue || '',
+        title: fields.title?.stringValue || '',
+        tabs: (fields.tabs?.arrayValue?.values || []).map(tabItem => {
+          const tabFields = tabItem.mapValue?.fields || {};
+          return {
+            url: tabFields.url?.stringValue || '',
+            canonicalUrl: tabFields.canonicalUrl?.stringValue || '',
+            title: tabFields.title?.stringValue || '',
+            favicon: tabFields.favicon?.stringValue || ''
+          };
+        }),
+        createdAt: parseInt(fields.createdAt?.integerValue || '0'),
+        updatedAt: parseInt(fields.updatedAt?.integerValue || '0'),
+        lastOpenedAt: parseInt(fields.lastOpenedAt?.integerValue || '0')
+      });
+    })
+    .filter(Boolean);
   
-  return { bookmarks, groups, groupOrder, pinnedGroups, deletedUrls };
+  return { bookmarks, groups, groupOrder, pinnedGroups, deletedUrls, savedWindows };
 }
 
 async function mergeBookmarks(localBookmarks, cloudBookmarks, localDeletedUrls, cloudDeletedUrls) {
@@ -857,12 +838,13 @@ async function performSync() {
     }
   }
   
-  const localData = await chrome.storage.local.get(['bookmarks', 'groups', 'groupOrder', 'pinnedGroups', 'deletedUrls']);
+  const localData = await chrome.storage.local.get(['bookmarks', 'groups', 'groupOrder', 'pinnedGroups', 'deletedUrls', 'savedWindows']);
   const localBookmarks = localData.bookmarks || [];
   const localGroups = localData.groups || [];
   const localGroupOrder = localData.groupOrder || [];
   const localPinnedGroups = localData.pinnedGroups || [];
   const localDeletedUrls = localData.deletedUrls || {};
+  const localSavedWindows = localData.savedWindows || [];
   
   console.log('[Sync] Local bookmarks:', localBookmarks.length);
   
@@ -876,6 +858,10 @@ async function performSync() {
   );
   
   const mergedGroups = mergeGroups(localGroups, cloudData.groups || []);
+  const mergedSavedWindows = QuickMarkData.mergeSessions(
+    localSavedWindows,
+    cloudData.savedWindows || []
+  );
   
   const actualGroupIds = new Set(mergeResult.bookmarks.map(b => b.groupId).filter(Boolean));
   
@@ -913,10 +899,18 @@ async function performSync() {
     groups: mergedGroups,
     groupOrder: cleanedGroupOrder,
     pinnedGroups: cleanedPinnedGroups,
-    deletedUrls: mergeResult.deletedUrls
+    deletedUrls: mergeResult.deletedUrls,
+    savedWindows: mergedSavedWindows
   });
   
-  await syncBookmarksToCloud(mergeResult.bookmarks, mergedGroups, cleanedGroupOrder, mergeResult.deletedUrls, cleanedPinnedGroups);
+  await syncBookmarksToCloud(
+    mergeResult.bookmarks,
+    mergedGroups,
+    cleanedGroupOrder,
+    mergeResult.deletedUrls,
+    cleanedPinnedGroups,
+    mergedSavedWindows
+  );
   
   return {
     localCount: localBookmarks.length,

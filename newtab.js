@@ -1,8 +1,12 @@
+const dataApi = window.QuickMarkData;
+
 const GROUP_COLORS = ['#4f8cff', '#52c41a', '#faad14', '#ff4d4f', '#722ed1', '#13c2c2', '#eb2f96', '#fa8c16'];
+const EDIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-.8L19 8.2 15.8 5 4.8 16zM13.8 7l3.2 3.2"/></svg>';
+const EXPAND_ALL_ICON = '<path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/>';
+const COLLAPSE_ALL_ICON = '<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>';
 let bookmarks = [];
 let groups = [];
 let selectedIds = new Set();
-let currentView = 'card';
 let currentSort = 'recent';
 let activeTagFilter = null;
 let batchMode = false;
@@ -10,10 +14,22 @@ let editingBookmarkId = null;
 let groupOrder = [];
 let pinnedGroups = [];
 let collapsedGroups = new Set();
+let savedWindows = [];
+let windowTrash = [];
+let bookmarkTrash = [];
+let recentVisits = [];
+let currentWindowTabs = [];
+let activeView = 'bookmarks';
+let selectedLinkUrls = new Set();
+let historySortMode = 'recent';
+let currentWindowRenderId = 0;
+let linkDisplayMode = 'card';
 let currentLang = 'auto';
 let lastGroupOrder = [];
 let skipGroupReorder = false;
 let selectedSearchResultIndex = -1;
+let isRefreshingHistory = false;
+let isSidebarCollapsed = false;
 
 const messages = {
   en: {},
@@ -62,6 +78,7 @@ function applyI18n() {
     const text = i18n(key);
     el.title = text;
     el.setAttribute('data-tooltip', text);
+    el.setAttribute('aria-label', text);
   });
 }
 
@@ -109,7 +126,7 @@ function formatTime(timestamp) {
   const week = 7 * day;
   const month = 30 * day;
   const year = 365 * day;
-  
+
   if (diff < minute) return i18n('timeJustNow');
   if (diff < hour) return i18n('timeMinutesAgo').replace('{n}', Math.floor(diff / minute));
   if (diff < day) return i18n('timeHoursAgo').replace('{n}', Math.floor(diff / hour));
@@ -127,10 +144,33 @@ function getDomain(url) {
   }
 }
 
+function getFaviconUrl(pageUrl, faviconUrl = '') {
+  const existingFavicon = dataApi.normalizeUrl(faviconUrl);
+  const normalizedPageUrl = dataApi.normalizeUrl(pageUrl);
+  if (existingFavicon) return existingFavicon;
+  if (!normalizedPageUrl) return 'icon16.png';
+
+  const favicon = new URL(chrome.runtime.getURL('_favicon/'));
+  favicon.searchParams.set('pageUrl', normalizedPageUrl);
+  favicon.searchParams.set('size', '32');
+  return favicon.toString();
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
 function highlightText(text, keyword) {
-  if (!keyword || !text) return text;
-  const regex = new RegExp(`(${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-  return text.replace(regex, '<span class="search-highlight">$1</span>');
+  const safeText = escapeHtml(text);
+  if (!keyword || !text) return safeText;
+  const safeKeyword = escapeHtml(keyword);
+  const regex = new RegExp(`(${safeKeyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+  return safeText.replace(regex, '<span class="search-highlight">$1</span>');
 }
 
 function getAllTags() {
@@ -145,60 +185,129 @@ function getAllTags() {
   return Object.entries(tagCount).sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-function showTip(msg, type = 'success') {
+function showTip(msg, type = 'success', actionLabel = '', action = null) {
   let tip = document.getElementById('quickmark-tip');
   if (!tip) {
     tip = document.createElement('div');
     tip.id = 'quickmark-tip';
     document.body.appendChild(tip);
   }
-  tip.textContent = msg;
+  tip.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = msg;
+  tip.appendChild(message);
+  if (actionLabel && action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = actionLabel;
+    button.onclick = () => {
+      action();
+      tip.style.opacity = '0';
+    };
+    tip.appendChild(button);
+  }
   tip.className = 'quickmark-tip ' + (type === 'error' ? 'quickmark-tip-error' : 'quickmark-tip-success');
   tip.style.opacity = '1';
-  setTimeout(() => { tip.style.opacity = '0'; }, 2000);
+  setTimeout(() => { tip.style.opacity = '0'; }, action ? 5000 : 2000);
 }
 
 function saveBookmarks(callback) {
-  chrome.storage.local.set({ 
-    bookmarks, 
+  chrome.storage.local.set({
+    bookmarks,
     groups,
-    groupOrder, 
+    groupOrder,
     pinnedGroups,
-    collapsedGroups: Array.from(collapsedGroups)
+    collapsedGroups: Array.from(collapsedGroups),
+    bookmarkTrash
   }, callback);
 }
 
+function saveWindowSessions(callback) {
+  chrome.storage.local.set({
+    savedWindows,
+    windowTrash
+  }, callback);
+}
+
+async function loadStoredWindowState() {
+  const data = await chrome.storage.local.get({ savedWindows: [], windowTrash: [] });
+  return {
+    savedWindows: (data.savedWindows || []).map(item => dataApi.normalizeSession(item)).filter(Boolean),
+    windowTrash: (data.windowTrash || []).map(item => dataApi.normalizeSession(item)).filter(Boolean)
+  };
+}
+
 function deleteBookmarkWithRecord(bookmarkId, url, callback) {
-  bookmarks = bookmarks.filter(x => x.id !== bookmarkId);
+  const result = dataApi.moveBookmarksToTrash(bookmarks, bookmarkTrash, [bookmarkId]);
+  const removed = result.removed[0];
+  bookmarks = result.bookmarks;
+  bookmarkTrash = result.trash;
   chrome.storage.local.get({ deletedUrls: {} }, (data) => {
     const deletedUrls = data.deletedUrls;
     deletedUrls[url] = Date.now();
-    chrome.storage.local.set({ bookmarks, groupOrder, deletedUrls }, callback);
+    chrome.storage.local.set({ bookmarks, bookmarkTrash, groupOrder, deletedUrls }, () => {
+      if (callback) callback(removed);
+    });
   });
 }
 
 function batchDeleteWithRecord(ids, urls, callback) {
-  bookmarks = bookmarks.filter(b => !ids.has(b.id));
+  const result = dataApi.moveBookmarksToTrash(bookmarks, bookmarkTrash, ids);
+  const removed = result.removed;
+  bookmarks = result.bookmarks;
+  bookmarkTrash = result.trash;
   chrome.storage.local.get({ deletedUrls: {} }, (data) => {
     const deletedUrls = data.deletedUrls;
     urls.forEach(url => {
       deletedUrls[url] = Date.now();
     });
-    chrome.storage.local.set({ bookmarks, groupOrder, deletedUrls }, callback);
+    chrome.storage.local.set({ bookmarks, bookmarkTrash, groupOrder, deletedUrls }, () => {
+      if (callback) callback(removed);
+    });
+  });
+}
+
+function restoreBookmarksFromTrash(ids) {
+  const restoreIds = new Set(ids);
+  const restoring = bookmarkTrash.filter(item => restoreIds.has(item.id));
+  if (restoring.length === 0) return;
+  restoring.forEach(({ deletedAt, ...item }) => {
+    bookmarks = dataApi.upsertBookmark(bookmarks, item).bookmarks;
+  });
+  bookmarkTrash = bookmarkTrash.filter(item => !restoreIds.has(item.id));
+  chrome.storage.local.get({ deletedUrls: {} }, data => {
+    const deletedUrls = data.deletedUrls;
+    restoring.forEach(item => {
+      delete deletedUrls[item.url];
+      delete deletedUrls[dataApi.canonicalizeUrl(item.url)];
+    });
+    chrome.storage.local.set({ bookmarks, bookmarkTrash, deletedUrls }, () => {
+      showTip(i18n('restored'));
+      render();
+    });
   });
 }
 
 function loadBookmarks(callback) {
-  chrome.storage.local.get({ bookmarks: [], groups: [], groupOrder: [], pinnedGroups: [], collapsedGroups: [], viewMode: 'card', sortMode: 'recent', lang: 'auto', theme: 'light' }, (data) => {
+  chrome.storage.local.get({ bookmarks: [], groups: [], groupOrder: [], pinnedGroups: [], collapsedGroups: [], savedWindows: [], windowTrash: [], bookmarkTrash: [], recentVisits: [], historySortMode: 'recent', linkDisplayMode: 'card', sortMode: 'recent', lang: 'auto', theme: 'light', sidebarCollapsed: false }, (data) => {
     bookmarks = data.bookmarks;
     groups = data.groups || [];
     groupOrder = data.groupOrder || [];
     pinnedGroups = data.pinnedGroups || [];
     collapsedGroups = new Set(data.collapsedGroups || []);
-    currentView = data.viewMode || 'card';
+    savedWindows = (data.savedWindows || []).map(item => dataApi.normalizeSession(item)).filter(Boolean);
+    windowTrash = (data.windowTrash || []).map(item => dataApi.normalizeSession(item)).filter(Boolean);
+    bookmarkTrash = data.bookmarkTrash || [];
+    recentVisits = (data.recentVisits || []).map(item => dataApi.normalizeRecentVisit(item)).filter(Boolean);
+    historySortMode = data.historySortMode === 'most' ? 'most' : 'recent';
     currentSort = data.sortMode || 'recent';
     currentLang = data.lang || 'auto';
     applyTheme(data.theme || 'light');
+    applyLinkDisplayMode(data.linkDisplayMode);
+    applySidebarCollapsed(data.sidebarCollapsed);
+    if (!['card', 'list'].includes(data.linkDisplayMode)) {
+      chrome.storage.local.set({ linkDisplayMode: 'card' });
+    }
     
     let needsSave = false;
     bookmarks.forEach(b => {
@@ -227,6 +336,27 @@ function applyTheme(theme) {
   } else {
     document.documentElement.removeAttribute('data-theme');
   }
+}
+
+function applySidebarCollapsed(isCollapsed) {
+  isSidebarCollapsed = Boolean(isCollapsed);
+  document.body.classList.toggle('sidebar-collapsed', isSidebarCollapsed);
+  const button = document.getElementById('sidebarCollapseBtn');
+  if (!button) return;
+  const key = isSidebarCollapsed ? 'expandNavigation' : 'collapseNavigation';
+  const text = i18n(key);
+  const label = button.querySelector('.side-nav-label');
+  if (label) label.textContent = text;
+  button.setAttribute('data-i18n-title', key);
+  button.setAttribute('aria-expanded', String(!isSidebarCollapsed));
+  button.setAttribute('aria-label', text);
+  button.setAttribute('title', text);
+  button.setAttribute('data-tooltip', text);
+}
+
+function applyLinkDisplayMode(mode) {
+  linkDisplayMode = mode === 'list' ? 'list' : 'card';
+  document.documentElement.dataset.linkDisplay = linkDisplayMode;
 }
 
 function getLastActiveTime(b) {
@@ -307,22 +437,27 @@ function togglePinGroup(groupId) {
 function renderTagFilter() {
   const tags = getAllTags();
   const toolbar = document.getElementById('tagToolbar');
+  const toolbarLeft = toolbar.querySelector('.toolbar-left');
   const filter = document.getElementById('tagFilter');
   const clearBtn = document.getElementById('clearTagFilter');
   
   if (tags.length === 0) {
-    toolbar.style.display = 'none';
+    toolbar.style.display = 'flex';
+    toolbarLeft.classList.add('is-hidden');
+    filter.replaceChildren();
+    clearBtn.classList.add('is-hidden');
     return;
   }
   
   toolbar.style.display = 'flex';
+  toolbarLeft.classList.remove('is-hidden');
   filter.innerHTML = tags.map(([tag, count]) => `
     <span class="tag-chip ${activeTagFilter === tag ? 'active' : ''}" data-tag="${tag}">
       #${tag} <span class="tag-count">${count}</span>
     </span>
   `).join('');
   
-  clearBtn.style.display = activeTagFilter ? 'block' : 'none';
+  clearBtn.classList.toggle('is-hidden', !activeTagFilter);
   
   filter.querySelectorAll('.tag-chip').forEach(chip => {
     chip.onclick = () => {
@@ -340,7 +475,7 @@ function renderTagFilter() {
 
 function createBookmarkCard(b, keyword = '') {
   const card = document.createElement('div');
-  card.className = 'bookmark-card' + (selectedIds.has(b.id) ? ' selected' : '') + ' view-' + currentView;
+  card.className = 'bookmark-card link-row' + (selectedIds.has(b.id) ? ' selected' : '');
   card.dataset.id = b.id;
   card.draggable = true;
   
@@ -357,56 +492,24 @@ function createBookmarkCard(b, keyword = '') {
     : '';
   
   const activeTime = formatTime(getLastActiveTime(b));
-  
-  let cardContent = '';
-  
-  if (currentView === 'headline') {
-    cardContent = `
-      <input type="checkbox" class="bookmark-checkbox" ${selectedIds.has(b.id) ? 'checked' : ''}>
-      <img class="bookmark-favicon" src="${b.favicon || 'icon16.png'}">
-      <div class="bookmark-content">
-        <div class="bookmark-title" title="${b.title}">${highlightedTitle}</div>
+  const safeTitle = escapeHtml(b.title);
+  const safeFavicon = getFaviconUrl(b.url, b.favicon);
+  const cardContent = `
+    <input type="checkbox" class="bookmark-checkbox" ${selectedIds.has(b.id) ? 'checked' : ''}>
+    <img class="bookmark-favicon" src="${safeFavicon}">
+    <div class="bookmark-content">
+      <div class="bookmark-title" title="${safeTitle}">${highlightedTitle}</div>
+      <div class="bookmark-meta">
+        <span class="bookmark-domain">${highlightedDomain}</span>
+        <span class="bookmark-time">${activeTime}</span>
       </div>
-      <div class="bookmark-actions">
-        <button class="bookmark-action-btn edit-btn" title="${i18n('edit')}">✏️</button>
-        <button class="bookmark-action-btn danger delete-btn" title="${i18n('delete')}">🗑️</button>
-      </div>
-    `;
-  } else if (currentView === 'list') {
-    cardContent = `
-      <input type="checkbox" class="bookmark-checkbox" ${selectedIds.has(b.id) ? 'checked' : ''}>
-      <img class="bookmark-favicon" src="${b.favicon || 'icon16.png'}">
-      <div class="bookmark-content">
-        <div class="bookmark-title" title="${b.title}">${highlightedTitle}</div>
-        <div class="bookmark-meta">
-          <span class="bookmark-domain">${highlightedDomain}</span>
-          <span class="bookmark-time">${activeTime}</span>
-        </div>
-      </div>
-      <div class="bookmark-actions">
-        <button class="bookmark-action-btn edit-btn" title="${i18n('edit')}">✏️</button>
-        <button class="bookmark-action-btn danger delete-btn" title="${i18n('delete')}">🗑️</button>
-      </div>
-    `;
-  } else {
-    cardContent = `
-      <input type="checkbox" class="bookmark-checkbox" ${selectedIds.has(b.id) ? 'checked' : ''}>
-      <img class="bookmark-favicon" src="${b.favicon || 'icon16.png'}">
-      <div class="bookmark-content">
-        <div class="bookmark-title" title="${b.title}">${highlightedTitle}</div>
-        <div class="bookmark-meta">
-          <span class="bookmark-domain">${highlightedDomain}</span>
-          <span class="bookmark-time">${activeTime}</span>
-        </div>
-        ${tagsHtml}
-        ${noteHtml}
-      </div>
-      <div class="bookmark-actions">
-        <button class="bookmark-action-btn edit-btn" title="${i18n('edit')}">✏️</button>
-        <button class="bookmark-action-btn danger delete-btn" title="${i18n('delete')}">🗑️</button>
-      </div>
-    `;
-  }
+      ${tagsHtml}
+      ${noteHtml}
+    </div>
+    <div class="bookmark-actions">
+      <button class="bookmark-action-btn edit-btn" title="${i18n('edit')}">${EDIT_ICON}</button>
+    </div>
+  `;
   
   card.innerHTML = cardContent;
 
@@ -438,15 +541,7 @@ function createBookmarkCard(b, keyword = '') {
     openEditModal(b);
   };
   
-  card.querySelector('.delete-btn').onclick = (e) => {
-    e.stopPropagation();
-    skipGroupReorder = true;
-    deleteBookmarkWithRecord(b.id, b.url, () => {
-      showTip(i18n('deleted'));
-      render();
-      setTimeout(() => { skipGroupReorder = false; }, 3000);
-    });
-  };
+  card.appendChild(createBookmarkToggle(b));
   
   card.onclick = (e) => {
     if (batchMode) {
@@ -454,7 +549,7 @@ function createBookmarkCard(b, keyword = '') {
       checkbox.onclick({ stopPropagation: () => {} });
       return;
     }
-    if (e.target.closest('.bookmark-actions') || e.target.closest('.bookmark-checkbox')) return;
+    if (e.target.closest('button') || e.target.closest('.bookmark-checkbox')) return;
     
     b.clickCount = (b.clickCount || 0) + 1;
     b.lastActiveAt = Date.now();
@@ -492,13 +587,13 @@ function createGroupElement(groupId, groupName, items, keyword = '') {
       <div class="group-title-wrapper">
         <span class="collapse-icon">▼</span>
         <div class="group-color" style="background: ${color}"></div>
-        <span class="group-title">${groupName}</span>
+        <span class="group-title">${escapeHtml(groupName)}</span>
         <span class="group-count">${items.length}</span>
-        ${isPinned ? '<span class="pinned-badge">📌</span>' : ''}
+        ${isPinned ? '<span class="pinned-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M5 17h14M7 3h10l-2 8 3 3H6l3-3z"/></svg></span>' : ''}
       </div>
       <div class="group-actions">
-        <button class="group-action-btn pin-btn" title="${isPinned ? i18n('unpin') : i18n('pin')}">${isPinned ? '📍' : '📌'}</button>
-        <button class="group-action-btn rename-btn" title="${i18n('rename')}">✏️</button>
+        <button class="group-action-btn pin-btn" title="${isPinned ? i18n('unpin') : i18n('pin')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M5 17h14M7 3h10l-2 8 3 3H6l3-3z"/></svg></button>
+        <button class="group-action-btn rename-btn" title="${i18n('rename')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-.8L19 8.2 15.8 5 4.8 16zM13.8 7l3.2 3.2"/></svg></button>
       </div>
     </div>
     <div class="bookmark-list"></div>
@@ -514,6 +609,7 @@ function createGroupElement(groupId, groupName, items, keyword = '') {
     } else {
       collapsedGroups.delete(groupId);
     }
+    updateGroupToggleButton();
     saveBookmarks();
   };
   
@@ -612,46 +708,809 @@ function createGroupElement(groupId, groupName, items, keyword = '') {
   return group;
 }
 
-function render() {
+function formatWindowTitle(tabCount, timestamp = Date.now()) {
+  const locale = getEffectiveLang() === 'zh_CN' ? 'zh-CN' : 'en';
+  const date = new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(new Date(timestamp));
+  return i18n('windowSessionName')
+    .replace('{date}', date)
+    .replace('{count}', tabCount);
+}
+
+function getSavedWindows(keyword = '') {
+  const query = keyword.trim().toLowerCase();
+  return [...savedWindows]
+    .filter(session => !query || (
+      session.title.toLowerCase().includes(query) ||
+      session.tabs.some(tab =>
+        tab.title.toLowerCase().includes(query) ||
+        tab.url.toLowerCase().includes(query)
+      )
+    ))
+    .sort((first, second) =>
+      (second.lastOpenedAt || second.updatedAt || second.createdAt) -
+      (first.lastOpenedAt || first.updatedAt || first.createdAt)
+    );
+}
+
+function isBookmarkedUrl(url) {
+  return Boolean(getBookmarkByUrl(url));
+}
+
+function getBookmarkByUrl(url) {
+  const canonicalUrl = dataApi.canonicalizeUrl(url);
+  return bookmarks.find(bookmark =>
+    (bookmark.canonicalUrl || dataApi.canonicalizeUrl(bookmark.url)) === canonicalUrl
+  );
+}
+
+function toggleLinkBookmark(link) {
+  const existing = getBookmarkByUrl(link.url);
+  if (!existing) {
+    saveLinksAsBookmarks([link]);
+    return;
+  }
+
+  skipGroupReorder = true;
+  deleteBookmarkWithRecord(existing.id, existing.url, removed => {
+    selectedIds.delete(existing.id);
+    showTip(
+      i18n('bookmarkRemoved'),
+      'success',
+      i18n('undo'),
+      () => restoreBookmarksFromTrash([removed.id])
+    );
+    render();
+    setTimeout(() => { skipGroupReorder = false; }, 3000);
+  });
+}
+
+function createBookmarkToggle(link) {
+  const isSaved = isBookmarkedUrl(link.url);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `bookmark-toggle-button${isSaved ? ' is-saved' : ''}`;
+  button.title = isSaved ? i18n('cancelBookmark') : i18n('saveLink');
+  button.setAttribute('aria-label', button.title);
+
+  const icon = document.createElement('span');
+  icon.className = 'bookmark-toggle-icon';
+  icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>';
+  button.appendChild(icon);
+  button.onclick = event => {
+    event.stopPropagation();
+    toggleLinkBookmark(link);
+  };
+  return button;
+}
+
+function getLinkGroup(url) {
+  const hostname = new URL(url).hostname.replace(/^www\./, '');
+  const related = bookmarks.find(bookmark => {
+    try {
+      return new URL(bookmark.url).hostname.replace(/^www\./, '') === hostname;
+    } catch {
+      return false;
+    }
+  });
+  if (related?.groupId) {
+    return {
+      groupId: related.groupId,
+      groupName: related.group || getGroupName(related.groupId)
+    };
+  }
+  const group = ensureGroup(hostname);
+  return { groupId: group.id, groupName: group.name };
+}
+
+function saveLinksAsBookmarks(links) {
+  const timestamp = Date.now();
+  const uniqueLinks = new Map();
+  links.forEach(link => {
+    const normalized = dataApi.normalizeSessionTab(link);
+    if (normalized) uniqueLinks.set(normalized.canonicalUrl, normalized);
+  });
+  if (uniqueLinks.size === 0) return;
+
+  uniqueLinks.forEach(link => {
+    const existing = bookmarks.find(bookmark =>
+      (bookmark.canonicalUrl || dataApi.canonicalizeUrl(bookmark.url)) === link.canonicalUrl
+    );
+    const group = existing
+      ? {
+          groupId: existing.groupId || '',
+          groupName: existing.group || ''
+        }
+      : getLinkGroup(link.url);
+    const result = dataApi.upsertBookmark(bookmarks, {
+      ...(existing || {}),
+      url: link.url,
+      title: link.title,
+      favicon: link.favicon,
+      groupId: group.groupId,
+      group: group.groupName,
+      tags: existing?.tags || [],
+      clickCount: existing?.clickCount || 0,
+      lastActiveAt: existing?.lastActiveAt || timestamp,
+      createdAt: existing?.createdAt || timestamp,
+      updatedAt: timestamp
+    }, timestamp);
+    bookmarks = result.bookmarks;
+  });
+
+  bookmarkTrash = bookmarkTrash.filter(item =>
+    !uniqueLinks.has(item.canonicalUrl || dataApi.canonicalizeUrl(item.url))
+  );
+  chrome.storage.local.get({ deletedUrls: {} }, data => {
+    const deletedUrls = data.deletedUrls;
+    uniqueLinks.forEach((link, canonicalUrl) => {
+      delete deletedUrls[link.url];
+      delete deletedUrls[canonicalUrl];
+    });
+    chrome.storage.local.set({
+      bookmarks,
+      groups,
+      groupOrder,
+      pinnedGroups,
+      collapsedGroups: Array.from(collapsedGroups),
+      bookmarkTrash,
+      deletedUrls
+    }, () => {
+      selectedLinkUrls.clear();
+      showTip(i18n('linksSaved').replace('{count}', uniqueLinks.size));
+      render();
+    });
+  });
+}
+
+function getSelectedLinks() {
+  const links = [
+    ...currentWindowTabs,
+    ...savedWindows.flatMap(session => session.tabs),
+    ...recentVisits
+  ];
+  const unique = new Map();
+  links.forEach(link => {
+    const canonicalUrl = dataApi.canonicalizeUrl(link.url);
+    if (canonicalUrl && selectedLinkUrls.has(canonicalUrl)) {
+      unique.set(canonicalUrl, link);
+    }
+  });
+  return [...unique.values()];
+}
+
+function createEmptyList(titleKey, descriptionKey = '') {
+  const empty = document.createElement('div');
+  empty.className = 'empty-state compact-empty-state';
+  empty.innerHTML = `
+    <div class="empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+    </div>
+    <div class="empty-title">${i18n(titleKey)}</div>
+    ${descriptionKey ? `<div class="empty-desc">${i18n(descriptionKey)}</div>` : ''}
+  `;
+  return empty;
+}
+
+function createLinkFavicon(pageUrl, faviconUrl = '') {
+  const favicon = document.createElement('img');
+  favicon.className = 'selectable-link-favicon';
+  favicon.src = getFaviconUrl(pageUrl, faviconUrl);
+  favicon.alt = '';
+  favicon.onerror = () => {
+    favicon.src = 'icon16.png';
+    favicon.onerror = null;
+  };
+  return favicon;
+}
+
+function createWindowTypeIcon() {
+  const icon = document.createElement('span');
+  icon.className = 'selectable-link-favicon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>';
+  return icon;
+}
+
+function createLinkContent(titleText, metaText) {
+  const content = document.createElement('div');
+  content.className = 'selectable-link-content';
+  const title = document.createElement('strong');
+  title.className = 'selectable-link-title';
+  title.textContent = titleText;
+  title.title = titleText;
+  const meta = document.createElement('span');
+  meta.className = 'selectable-link-meta';
+  meta.textContent = metaText;
+  content.append(title, meta);
+  return content;
+}
+
+function createSelectableLinkRow(link, options = {}) {
+  const normalized = dataApi.normalizeSessionTab(link);
+  if (!normalized) return null;
+  const canonicalUrl = normalized.canonicalUrl;
+  const row = document.createElement('article');
+  row.className = 'selectable-link-row link-row';
+  row.dataset.url = canonicalUrl;
+
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.className = 'link-select-checkbox';
+  checkbox.checked = selectedLinkUrls.has(canonicalUrl);
+  checkbox.setAttribute('aria-label', i18n('selectLink'));
+  checkbox.onclick = event => {
+    event.stopPropagation();
+    if (checkbox.checked) {
+      selectedLinkUrls.add(canonicalUrl);
+      row.classList.add('selected');
+    } else {
+      selectedLinkUrls.delete(canonicalUrl);
+      row.classList.remove('selected');
+    }
+    updateLinkSelectionActions();
+  };
+
+  if (checkbox.checked) row.classList.add('selected');
+
+  const metaParts = [getDomain(normalized.url)];
+  if (options.visitCount) {
+    metaParts.push(i18n('visitCount').replace('{count}', options.visitCount));
+  }
+  if (options.lastVisitedAt) metaParts.push(formatTime(options.lastVisitedAt));
+
+  row.onclick = event => {
+    if (event.target.closest('button') || event.target.closest('input')) return;
+    chrome.tabs.create({ url: normalized.url });
+  };
+  row.append(
+    checkbox,
+    createLinkFavicon(normalized.url, normalized.favicon),
+    createLinkContent(normalized.title, metaParts.join(' · ')),
+    createBookmarkToggle(normalized)
+  );
+  return row;
+}
+
+function createSavedWindowCard(session, keyword = '') {
+  const card = document.createElement('article');
+  card.className = 'saved-window-card';
+
+  const header = document.createElement('header');
+  header.className = 'saved-window-card-header';
+  const heading = document.createElement('div');
+  heading.className = 'saved-window-heading';
+  const title = document.createElement('strong');
+  title.className = 'saved-window-title';
+  title.textContent = session.title;
+  const meta = document.createElement('span');
+  meta.className = 'saved-window-meta';
+  meta.textContent = i18n('windowTabSummary')
+    .replace('{count}', session.tabs.length)
+    .replace('{time}', formatTime(session.lastOpenedAt || session.createdAt));
+  heading.append(title, meta);
+
+  const actions = document.createElement('div');
+  actions.className = 'saved-window-actions';
+  const restore = document.createElement('button');
+  restore.type = 'button';
+  restore.className = 'btn btn-default btn-compact';
+  restore.textContent = i18n('restoreWindow');
+  restore.onclick = () => restoreSavedWindow(session.id);
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'icon-action-button danger';
+  remove.title = i18n('delete');
+  remove.setAttribute('aria-label', i18n('delete'));
+  remove.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+  remove.onclick = () => deleteSavedWindow(session.id);
+  actions.append(restore, remove);
+  header.append(heading, actions);
+
+  const tabs = document.createElement('div');
+  tabs.className = 'saved-window-tabs';
+  const query = keyword.trim().toLowerCase();
+  session.tabs
+    .filter(tab => !query || tab.title.toLowerCase().includes(query) || tab.url.toLowerCase().includes(query))
+    .forEach(tab => {
+      const row = createSelectableLinkRow(tab);
+      if (row) tabs.appendChild(row);
+    });
+  card.append(header, tabs);
+  return card;
+}
+
+async function loadCurrentWindowTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    currentWindowTabs = tabs
+      .map(tab => dataApi.normalizeSessionTab({
+        url: tab.url,
+        title: tab.title,
+        favicon: tab.favIconUrl
+      }))
+      .filter(Boolean);
+  } catch (error) {
+    console.error('Failed to load current window:', error);
+    currentWindowTabs = [];
+  }
+  updateSidebarCounts();
+  return currentWindowTabs;
+}
+
+async function renderCurrentWindow(keyword = '') {
+  const renderId = ++currentWindowRenderId;
+  const list = document.getElementById('currentWindowList');
+  list.replaceChildren();
+  await loadCurrentWindowTabs();
+  if (activeView !== 'current' || renderId !== currentWindowRenderId) return;
+  const query = keyword.trim().toLowerCase();
+  const tabs = currentWindowTabs.filter(tab =>
+    !query || tab.title.toLowerCase().includes(query) || tab.url.toLowerCase().includes(query)
+  );
+  if (tabs.length === 0) {
+    list.appendChild(createEmptyList('noWindowLinks'));
+  } else {
+    tabs.forEach(tab => {
+      const row = createSelectableLinkRow(tab);
+      if (row) list.appendChild(row);
+    });
+  }
+  updateLinkSelectionActions();
+}
+
+function renderSavedWindows(keyword = '') {
+  const list = document.getElementById('savedWindowsList');
+  const sessions = getSavedWindows(keyword);
+  list.replaceChildren();
+  if (sessions.length === 0) {
+    list.appendChild(createEmptyList('noSavedWindows'));
+  } else {
+    sessions.forEach(session => list.appendChild(createSavedWindowCard(session, keyword)));
+  }
+  updateLinkSelectionActions();
+}
+
+function getRecentVisits(keyword = '') {
+  const query = keyword.trim().toLowerCase();
+  return dataApi.sortRecentVisits(recentVisits, historySortMode)
+    .filter(visit => !query || (
+      visit.title.toLowerCase().includes(query) ||
+      visit.url.toLowerCase().includes(query)
+    ))
+    .slice(0, 100);
+}
+
+function renderRecentVisits(keyword = '') {
+  const list = document.getElementById('recentVisitsList');
+  const visits = getRecentVisits(keyword);
+  document.querySelectorAll('[data-history-sort]').forEach(button => {
+    button.classList.toggle('active', button.dataset.historySort === historySortMode);
+  });
+  list.replaceChildren();
+  if (visits.length === 0) {
+    list.appendChild(createEmptyList('noRecentVisits'));
+  } else {
+    visits.forEach(visit => {
+      const row = createSelectableLinkRow(visit, visit);
+      if (row) list.appendChild(row);
+    });
+  }
+  updateLinkSelectionActions();
+}
+
+function refreshBrowsingHistory() {
+  if (isRefreshingHistory) return;
+  isRefreshingHistory = true;
+
+  chrome.permissions.request({ permissions: ['history'] }, granted => {
+    if (chrome.runtime.lastError) {
+      console.error('[History] Permission request failed:', chrome.runtime.lastError.message);
+      isRefreshingHistory = false;
+      showTip(i18n('historyPermissionDenied'), 'error');
+      return;
+    }
+    if (!granted) {
+      isRefreshingHistory = false;
+      showTip(i18n('historyPermissionDenied'), 'error');
+      return;
+    }
+    if (!chrome.history?.search) {
+      isRefreshingHistory = false;
+      showTip(i18n('historyLoadFailed'), 'error');
+      return;
+    }
+
+    chrome.history.search({
+      text: '',
+      startTime: Date.now() - (90 * 24 * 60 * 60 * 1000),
+      maxResults: 500
+    }, items => {
+      isRefreshingHistory = false;
+      if (chrome.runtime.lastError) {
+        showTip(i18n('historyLoadFailed'), 'error');
+        return;
+      }
+      recentVisits = dataApi.mergeHistoryVisits(recentVisits, items);
+      chrome.storage.local.set({ recentVisits }, () => {
+        if (chrome.runtime.lastError) {
+          showTip(i18n('historyLoadFailed'), 'error');
+          return;
+        }
+        render();
+      });
+    });
+  });
+}
+
+function createTrashActions(onRestore, onDelete) {
+  const actions = document.createElement('div');
+  actions.className = 'trash-item-actions';
+  const restore = document.createElement('button');
+  restore.type = 'button';
+  restore.className = 'btn btn-default btn-compact';
+  restore.textContent = i18n('restore');
+  restore.onclick = onRestore;
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'icon-action-button danger';
+  remove.title = i18n('deletePermanently');
+  remove.setAttribute('aria-label', i18n('deletePermanently'));
+  remove.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+  remove.onclick = onDelete;
+  actions.append(restore, remove);
+  return actions;
+}
+
+function deleteBookmarkPermanently(bookmarkId) {
+  if (!window.confirm(i18n('confirmDeletePermanently'))) return;
+  bookmarkTrash = bookmarkTrash.filter(item => item.id !== bookmarkId);
+  saveBookmarks(() => {
+    showTip(i18n('deletedPermanently'));
+    render();
+  });
+}
+
+function deleteWindowPermanently(sessionId) {
+  if (!window.confirm(i18n('confirmDeletePermanently'))) return;
+  windowTrash = windowTrash.filter(item => item.id !== sessionId);
+  saveWindowSessions(() => {
+    showTip(i18n('deletedPermanently'));
+    render();
+  });
+}
+
+function renderTrash() {
+  const container = document.getElementById('trashContent');
+  document.getElementById('emptyTrashBtn').disabled =
+    bookmarkTrash.length === 0 && windowTrash.length === 0;
+  container.replaceChildren();
+  if (bookmarkTrash.length === 0 && windowTrash.length === 0) {
+    container.appendChild(createEmptyList('trashEmpty'));
+    return;
+  }
+
+  if (bookmarkTrash.length > 0) {
+    const section = document.createElement('section');
+    section.className = 'trash-section';
+    const heading = document.createElement('h2');
+    heading.textContent = `${i18n('deletedBookmarks')} (${bookmarkTrash.length})`;
+    const list = document.createElement('div');
+    list.className = 'trash-list';
+    [...bookmarkTrash]
+      .sort((first, second) => (second.deletedAt || 0) - (first.deletedAt || 0))
+      .forEach(bookmark => {
+        const item = document.createElement('article');
+        item.className = 'trash-item link-row';
+        item.append(
+          createLinkFavicon(bookmark.url, bookmark.favicon),
+          createLinkContent(
+            bookmark.title,
+            `${getDomain(bookmark.url)} · ${formatTime(bookmark.deletedAt)}`
+          ),
+          createTrashActions(
+            () => restoreBookmarksFromTrash([bookmark.id]),
+            () => deleteBookmarkPermanently(bookmark.id)
+          )
+        );
+        list.appendChild(item);
+      });
+    section.append(heading, list);
+    container.appendChild(section);
+  }
+
+  if (windowTrash.length > 0) {
+    const section = document.createElement('section');
+    section.className = 'trash-section';
+    const heading = document.createElement('h2');
+    heading.textContent = `${i18n('deletedWindows')} (${windowTrash.length})`;
+    const list = document.createElement('div');
+    list.className = 'trash-list';
+    [...windowTrash]
+      .sort((first, second) => (second.deletedAt || 0) - (first.deletedAt || 0))
+      .forEach(session => {
+        const item = document.createElement('article');
+        item.className = 'trash-item link-row';
+        item.append(
+          createWindowTypeIcon(),
+          createLinkContent(
+            session.title,
+            i18n('windowTabSummary')
+              .replace('{count}', session.tabs.length)
+              .replace('{time}', formatTime(session.deletedAt))
+          ),
+          createTrashActions(
+            () => restoreDeletedWindow(session.id),
+            () => deleteWindowPermanently(session.id)
+          )
+        );
+        list.appendChild(item);
+      });
+    section.append(heading, list);
+    container.appendChild(section);
+  }
+}
+
+function emptyTrash() {
+  if (bookmarkTrash.length === 0 && windowTrash.length === 0) return;
+  if (!window.confirm(i18n('confirmEmptyTrash'))) return;
+  bookmarkTrash = [];
+  windowTrash = [];
+  chrome.storage.local.set({ bookmarkTrash, windowTrash }, () => {
+    showTip(i18n('trashEmptied'));
+    render();
+  });
+}
+
+async function saveCurrentWindow() {
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const validTabs = tabs
+    .filter(tab => dataApi.normalizeUrl(tab.url))
+    .map(tab => ({
+      url: tab.url,
+      title: tab.title,
+      favicon: tab.favIconUrl
+    }));
+  if (validTabs.length === 0) {
+    showTip(i18n('noSavableTabs'), 'error');
+    return;
+  }
+
+  const timestamp = Date.now();
+  const stored = await loadStoredWindowState();
+  const result = dataApi.upsertSession(stored.savedWindows, {
+    title: formatWindowTitle(validTabs.length, timestamp),
+    tabs: validTabs,
+    createdAt: timestamp,
+    updatedAt: timestamp
+  }, timestamp);
+  savedWindows = result.sessions;
+  windowTrash = stored.windowTrash;
+  saveWindowSessions(() => {
+    showTip(
+      result.created ? i18n('windowSaved') : i18n('windowUpdated')
+    );
+    render();
+  });
+}
+
+async function restoreSavedWindow(sessionId) {
+  const stored = await loadStoredWindowState();
+  const session = stored.savedWindows.find(item => item.id === sessionId);
+  if (!session) return;
+  await chrome.windows.create({
+    url: session.tabs.map(tab => tab.url)
+  });
+  session.lastOpenedAt = Date.now();
+  session.updatedAt = Date.now();
+  savedWindows = stored.savedWindows;
+  windowTrash = stored.windowTrash;
+  saveWindowSessions(render);
+}
+
+async function deleteSavedWindow(sessionId) {
+  const stored = await loadStoredWindowState();
+  const result = dataApi.moveSessionsToTrash(
+    stored.savedWindows,
+    stored.windowTrash,
+    [sessionId]
+  );
+  savedWindows = result.sessions;
+  windowTrash = result.trash;
+  saveWindowSessions(() => {
+    showTip(
+      i18n('windowDeleted'),
+      'success',
+      i18n('undo'),
+      () => restoreDeletedWindow(sessionId)
+    );
+    render();
+  });
+}
+
+async function restoreDeletedWindow(sessionId) {
+  const stored = await loadStoredWindowState();
+  const result = dataApi.restoreSession(
+    stored.savedWindows,
+    stored.windowTrash,
+    sessionId
+  );
+  savedWindows = result.sessions;
+  windowTrash = result.trash;
+  saveWindowSessions(() => {
+    showTip(i18n('windowRestored'));
+    render();
+  });
+}
+
+function renderBookmarksView(keyword = '') {
   const container = document.getElementById('masonry');
   const emptyState = document.getElementById('emptyState');
-  
   renderTagFilter();
-  
+  updateGroupToggleButton();
+
+  if (keyword) {
+    const results = bookmarks.filter(bookmark =>
+      (bookmark.title && bookmark.title.toLowerCase().includes(keyword)) ||
+      (bookmark.url && bookmark.url.toLowerCase().includes(keyword)) ||
+      (bookmark.tags && bookmark.tags.some(tag => tag.toLowerCase().includes(keyword))) ||
+      (bookmark.note && bookmark.note.toLowerCase().includes(keyword))
+    );
+    renderSearchResults(results, keyword);
+    return;
+  }
+
   const filtered = filterByTag(bookmarks);
-  
   if (filtered.length === 0) {
     container.innerHTML = '';
     emptyState.style.display = 'block';
     return;
   }
-  
+
   emptyState.style.display = 'none';
-  
   const { groupsWithScore } = groupBookmarks();
-  
-  const containerWidth = container.offsetWidth;
-  const colCount = Math.max(1, Math.floor(containerWidth / 300));
-  const cols = Array.from({ length: colCount }, () => []);
-  const colHeights = Array(colCount).fill(0);
-  
-  groupsWithScore.forEach(({ groupId, name, items, size }) => {
-    const minIdx = colHeights.indexOf(Math.min(...colHeights));
-    cols[minIdx].push({ groupId, groupName: name, items });
-    const isCollapsed = collapsedGroups.has(groupId);
-    colHeights[minIdx] += isCollapsed ? 2 : size + 2;
-  });
-  
   container.innerHTML = '';
-  cols.forEach(colGroups => {
-    const colDiv = document.createElement('div');
-    colDiv.className = 'masonry-col';
-    colGroups.forEach(({ groupId, groupName, items }) => {
-      colDiv.appendChild(createGroupElement(groupId, groupName, items));
+  container.classList.toggle('list-layout', linkDisplayMode === 'list');
+  container.classList.toggle('card-layout', linkDisplayMode === 'card');
+
+  if (linkDisplayMode === 'list') {
+    groupsWithScore.forEach(({ groupId, name, items }) => {
+      container.appendChild(createGroupElement(groupId, name, items));
     });
-    container.appendChild(colDiv);
+  } else {
+    const containerWidth = container.offsetWidth;
+    const colCount = Math.max(1, Math.floor(containerWidth / 300));
+    const columns = Array.from({ length: colCount }, () => []);
+    const columnHeights = Array(colCount).fill(0);
+    groupsWithScore.forEach(({ groupId, name, items, size }) => {
+      const minIndex = columnHeights.indexOf(Math.min(...columnHeights));
+      columns[minIndex].push({ groupId, groupName: name, items });
+      columnHeights[minIndex] += collapsedGroups.has(groupId) ? 2 : size + 2;
+    });
+    columns.forEach(columnGroups => {
+      const column = document.createElement('div');
+      column.className = 'masonry-col';
+      columnGroups.forEach(({ groupId, groupName, items }) => {
+        column.appendChild(createGroupElement(groupId, groupName, items));
+      });
+      container.appendChild(column);
+    });
+  }
+
+  updateBatchToolbar();
+}
+
+function updateSidebarCounts() {
+  document.getElementById('allBookmarksCount').textContent = String(bookmarks.length);
+  document.getElementById('currentWindowCount').textContent = String(currentWindowTabs.length);
+  document.getElementById('savedWindowsNavCount').textContent = String(savedWindows.length);
+  document.getElementById('recentVisitsCount').textContent = String(recentVisits.length);
+  document.getElementById('trashCount').textContent = String(bookmarkTrash.length + windowTrash.length);
+}
+
+function getVisibleSelectableLinks() {
+  const keyword = document.getElementById('searchInput')?.value.trim().toLowerCase() || '';
+  if (activeView === 'current') {
+    return currentWindowTabs.filter(tab =>
+      !keyword || tab.title.toLowerCase().includes(keyword) || tab.url.toLowerCase().includes(keyword)
+    );
+  }
+  if (activeView === 'saved') {
+    return getSavedWindows(keyword).flatMap(session =>
+      session.tabs.filter(tab =>
+        !keyword || tab.title.toLowerCase().includes(keyword) || tab.url.toLowerCase().includes(keyword)
+      )
+    );
+  }
+  if (activeView === 'recent') return getRecentVisits(keyword);
+  return [];
+}
+
+function updateLinkSelectionActions() {
+  const buttonIds = {
+    current: ['selectAllCurrentTabs', 'saveSelectedCurrentTabs', 'removeSelectedCurrentTabs'],
+    saved: ['selectAllSavedTabs', 'saveSelectedSavedTabs', 'removeSelectedSavedTabs'],
+    recent: ['selectAllRecentLinks', 'saveSelectedRecentLinks', 'removeSelectedRecentLinks']
+  };
+  const ids = buttonIds[activeView];
+  if (!ids) return;
+  const links = getVisibleSelectableLinks();
+  const canonicalUrls = [...new Set(links.map(link => dataApi.canonicalizeUrl(link.url)).filter(Boolean))];
+  const selectedCount = canonicalUrls.filter(url => selectedLinkUrls.has(url)).length;
+  const selectedLinks = links.filter(link => selectedLinkUrls.has(dataApi.canonicalizeUrl(link.url)));
+  const savedCount = selectedLinks.filter(link => isBookmarkedUrl(link.url)).length;
+  const unsavedCount = selectedLinks.length - savedCount;
+  const selectButton = document.getElementById(ids[0]);
+  const saveButton = document.getElementById(ids[1]);
+  const removeButton = document.getElementById(ids[2]);
+  selectButton.textContent = selectedCount > 0
+    ? i18n('clearSelectionCount').replace('{count}', selectedCount)
+    : i18n('selectAll');
+  saveButton.textContent = unsavedCount > 0
+    ? i18n('saveSelectedCount').replace('{count}', unsavedCount)
+    : i18n('saveSelected');
+  saveButton.disabled = unsavedCount === 0;
+  removeButton.textContent = i18n('cancelSelectedBookmarksCount').replace('{count}', savedCount);
+  removeButton.classList.toggle('is-hidden', savedCount === 0);
+}
+
+function toggleSelectAllVisible() {
+  const canonicalUrls = [...new Set(
+    getVisibleSelectableLinks()
+      .map(link => dataApi.canonicalizeUrl(link.url))
+      .filter(Boolean)
+  )];
+  const selectedCount = canonicalUrls.filter(url => selectedLinkUrls.has(url)).length;
+  if (selectedCount > 0) {
+    canonicalUrls.forEach(url => selectedLinkUrls.delete(url));
+  } else {
+    canonicalUrls.forEach(url => selectedLinkUrls.add(url));
+  }
+  render();
+}
+
+function removeSelectedBookmarks() {
+  const selectedBookmarks = getSelectedLinks()
+    .map(link => getBookmarkByUrl(link.url))
+    .filter(Boolean);
+  if (selectedBookmarks.length === 0) return;
+  const ids = new Set(selectedBookmarks.map(bookmark => bookmark.id));
+  const urls = selectedBookmarks.map(bookmark => bookmark.url);
+  batchDeleteWithRecord(ids, urls, removed => {
+    const removedIds = removed.map(item => item.id);
+    selectedLinkUrls.clear();
+    showTip(
+      i18n('bookmarksRemoved').replace('{count}', removed.length),
+      'success',
+      i18n('undo'),
+      () => restoreBookmarksFromTrash(removedIds)
+    );
+    render();
   });
-  
+}
+
+function render() {
+  const keyword = document.getElementById('searchInput')?.value.trim().toLowerCase() || '';
+  updateSidebarCounts();
+  document.getElementById('tagToolbar').style.display = 'none';
+  document.querySelectorAll('.content-view').forEach(view => view.classList.add('is-hidden'));
+  document.getElementById(`${activeView}View`).classList.remove('is-hidden');
+
+  if (activeView === 'bookmarks') {
+    renderBookmarksView(keyword);
+  } else if (activeView === 'current') {
+    renderCurrentWindow(keyword);
+  } else if (activeView === 'saved') {
+    renderSavedWindows(keyword);
+  } else if (activeView === 'recent') {
+    renderRecentVisits(keyword);
+  } else if (activeView === 'trash') {
+    renderTrash();
+  }
   updateBatchToolbar();
 }
 
@@ -1237,8 +2096,14 @@ function setupBatchTagDropdown() {
 function batchDelete() {
   const deletedUrls = bookmarks.filter(b => selectedIds.has(b.id)).map(b => b.url);
   skipGroupReorder = true;
-  batchDeleteWithRecord(selectedIds, deletedUrls, () => {
-    showTip(i18n('deleted'));
+  batchDeleteWithRecord(selectedIds, deletedUrls, (removed) => {
+    const removedIds = removed.map(item => item.id);
+    showTip(
+      i18n('deleted'),
+      'success',
+      i18n('undo'),
+      () => restoreBookmarksFromTrash(removedIds)
+    );
     selectedIds.clear();
     render();
     setTimeout(() => { skipGroupReorder = false; }, 3000);
@@ -1304,28 +2169,15 @@ function setupSearch() {
   input.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const keyword = input.value.trim().toLowerCase();
       selectedSearchResultIndex = -1;
-      
-      if (!keyword) {
-        render();
-        return;
-      }
-      
-      const results = bookmarks.filter(b =>
-        (b.title && b.title.toLowerCase().includes(keyword)) ||
-        (b.url && b.url.toLowerCase().includes(keyword)) ||
-        (b.tags && b.tags.some(t => t.toLowerCase().includes(keyword))) ||
-        (b.note && b.note.toLowerCase().includes(keyword))
-      );
-      
-      renderSearchResults(results, keyword);
+      render();
     }, 150);
   });
   
   input.addEventListener('keydown', (e) => {
     if (!input.value.trim()) return;
     
+    if (activeView !== 'bookmarks') return;
     const container = document.getElementById('masonry');
     const cards = container.querySelectorAll('.bookmark-card');
     if (cards.length === 0) return;
@@ -1349,6 +2201,7 @@ function setupSearch() {
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
       e.preventDefault();
+      if (!isSearchAvailable()) setActiveView('bookmarks');
       input.focus();
       input.select();
     }
@@ -1358,13 +2211,14 @@ function setupSearch() {
         input.value = '';
         selectedSearchResultIndex = -1;
         render();
-      } else {
+      } else if (isSearchAvailable()) {
         input.focus();
       }
     }
     
     if (e.key === '/' && document.activeElement !== input) {
       e.preventDefault();
+      if (!isSearchAvailable()) setActiveView('bookmarks');
       input.focus();
     }
   });
@@ -1392,7 +2246,9 @@ function renderSearchResults(results, keyword) {
     container.innerHTML = `
       <div class="search-results-list">
         <div class="empty-state">
-          <div class="empty-icon">🔍</div>
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+          </div>
           <div class="empty-title">${i18n('noMatchingBookmarks')}</div>
           <div class="empty-desc">${i18n('tryOtherKeywords')}</div>
         </div>
@@ -1400,7 +2256,7 @@ function renderSearchResults(results, keyword) {
     `;
     return;
   }
-  
+
   const list = document.createElement('div');
   list.className = 'search-results-list';
   
@@ -1434,8 +2290,16 @@ function goHome() {
   activeTagFilter = null;
   selectedSearchResultIndex = -1;
   selectedIds.clear();
+  selectedLinkUrls.clear();
   batchMode = false;
-  document.getElementById('batchBtn')?.classList.remove('primary');
+  activeView = 'bookmarks';
+  updateSearchAvailability();
+  document.getElementById('batchBtn')?.classList.remove('primary', 'is-hidden');
+  document.querySelectorAll('.side-nav-item').forEach(item => {
+    const isActive = item.dataset.view === activeView;
+    item.classList.toggle('active', isActive);
+    item.toggleAttribute('aria-current', isActive);
+  });
   document.querySelectorAll('.modal-overlay.show').forEach(overlay => {
     overlay.classList.remove('show');
   });
@@ -1457,25 +2321,13 @@ function setupHomeNavigation() {
   };
 }
 
-function setupViewToggle() {
-  document.querySelectorAll('.view-btn').forEach(btn => {
-    if (btn.dataset.view === currentView) {
-      btn.classList.add('active');
-    } else {
-      btn.classList.remove('active');
-    }
-    
-    btn.onclick = () => {
-      document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentView = btn.dataset.view;
-      chrome.storage.local.set({ viewMode: currentView });
-      render();
+function setupSort() {
+  document.querySelectorAll('[data-history-sort]').forEach(button => {
+    button.onclick = () => {
+      historySortMode = button.dataset.historySort === 'most' ? 'most' : 'recent';
+      chrome.storage.local.set({ historySortMode }, render);
     };
   });
-}
-
-function setupSort() {
 }
 
 function setupBatchMode() {
@@ -1500,24 +2352,153 @@ function setupBatchMode() {
   };
 }
 
-function setupGlobalCollapse() {
-  const expandAllBtn = document.getElementById('expandAllBtn');
-  const collapseAllBtn = document.getElementById('collapseAllBtn');
-  
-  if (expandAllBtn) {
-    expandAllBtn.onclick = () => {
-      collapsedGroups.clear();
-      saveBookmarks(render);
+function setupSavedWindows() {
+  document.getElementById('saveWindowBtn').onclick = saveCurrentWindow;
+}
+
+function setupSidebarCollapse() {
+  const button = document.getElementById('sidebarCollapseBtn');
+  button.onclick = () => {
+    applySidebarCollapsed(!isSidebarCollapsed);
+    chrome.storage.local.set({ sidebarCollapsed: isSidebarCollapsed });
+  };
+}
+
+function closeMobileNavigation() {
+  document.body.classList.remove('nav-open');
+  document.getElementById('mobileNavToggle').setAttribute('aria-expanded', 'false');
+}
+
+function isSearchAvailable(view = activeView) {
+  return !['trash', 'settings'].includes(view);
+}
+
+function updateSearchAvailability() {
+  const searchContainer = document.querySelector('.header-center');
+  const searchInput = document.getElementById('searchInput');
+  const isAvailable = isSearchAvailable();
+  searchContainer.classList.toggle('is-hidden', !isAvailable);
+  searchInput.disabled = !isAvailable;
+  searchInput.setAttribute('aria-hidden', String(!isAvailable));
+}
+
+function setActiveView(view) {
+  if (!['bookmarks', 'current', 'saved', 'recent', 'trash', 'settings'].includes(view)) return;
+  activeView = view;
+  selectedLinkUrls.clear();
+  selectedSearchResultIndex = -1;
+  const searchInput = document.getElementById('searchInput');
+  searchInput.value = '';
+  updateSearchAvailability();
+  batchMode = view === 'bookmarks' ? batchMode : false;
+  if (!batchMode) selectedIds.clear();
+  const batchButton = document.getElementById('batchBtn');
+  batchButton.classList.toggle('primary', batchMode);
+  batchButton.classList.toggle('is-hidden', view !== 'bookmarks');
+  document.querySelectorAll('.side-nav-item').forEach(item => {
+    const isActive = item.dataset.view === view;
+    item.classList.toggle('active', isActive);
+    item.toggleAttribute('aria-current', isActive);
+  });
+  closeMobileNavigation();
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+function setupViewNavigation() {
+  document.querySelectorAll('.side-nav-item[data-view]').forEach(item => {
+    item.onclick = () => {
+      const view = item.dataset.view;
+      if (view === 'recent') refreshBrowsingHistory();
+      setActiveView(view);
     };
+  });
+  document.getElementById('mobileNavToggle').addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const isOpen = document.body.classList.toggle('nav-open');
+    document.getElementById('mobileNavToggle').setAttribute('aria-expanded', String(isOpen));
+  }, true);
+  document.getElementById('mobileNavBackdrop').onclick = event => {
+    event.stopPropagation();
+    closeMobileNavigation();
+  };
+}
+
+async function setupEmbeddedSettings() {
+  try {
+    await window.QuickMarkSettings.mount(
+      document.getElementById('embeddedSettingsRoot'),
+      { standalone: false }
+    );
+  } catch (error) {
+    console.error('Failed to load settings:', error);
   }
-  
-  if (collapseAllBtn) {
-    collapseAllBtn.onclick = () => {
+}
+
+function setupLinkSelection() {
+  [
+    'selectAllCurrentTabs',
+    'selectAllSavedTabs',
+    'selectAllRecentLinks'
+  ].forEach(id => {
+    document.getElementById(id).onclick = toggleSelectAllVisible;
+  });
+  [
+    'saveSelectedCurrentTabs',
+    'saveSelectedSavedTabs',
+    'saveSelectedRecentLinks'
+  ].forEach(id => {
+    document.getElementById(id).onclick = () => {
+      saveLinksAsBookmarks(getSelectedLinks().filter(link => !isBookmarkedUrl(link.url)));
+    };
+  });
+  [
+    'removeSelectedCurrentTabs',
+    'removeSelectedSavedTabs',
+    'removeSelectedRecentLinks'
+  ].forEach(id => {
+    document.getElementById(id).onclick = removeSelectedBookmarks;
+  });
+  document.getElementById('emptyTrashBtn').onclick = emptyTrash;
+}
+
+function setupGlobalCollapse() {
+  const groupToggleBtn = document.getElementById('groupToggleBtn');
+  if (!groupToggleBtn) return;
+
+  groupToggleBtn.onclick = () => {
+    if (groupToggleBtn.dataset.action === 'expand') {
+      collapsedGroups.clear();
+    } else {
       const { groupsWithScore } = groupBookmarks();
       groupsWithScore.forEach(g => collapsedGroups.add(g.groupId));
-      saveBookmarks(render);
-    };
-  }
+    }
+    saveBookmarks(render);
+  };
+}
+
+function updateGroupToggleButton() {
+  const button = document.getElementById('groupToggleBtn');
+  if (!button) return;
+
+  const { groupsWithScore } = groupBookmarks();
+  const hasGroups = groupsWithScore.length > 0;
+  const areAllCollapsed = hasGroups &&
+    groupsWithScore.every(group => collapsedGroups.has(group.groupId));
+  const action = areAllCollapsed ? 'expand' : 'collapse';
+  const translationKey = action === 'expand' ? 'expandAll' : 'collapseAll';
+  const text = i18n(translationKey);
+
+  button.dataset.action = action;
+  button.disabled = !hasGroups;
+  button.setAttribute('data-i18n-title', translationKey);
+  button.setAttribute('aria-label', text);
+  button.setAttribute('title', text);
+  button.setAttribute('data-tooltip', text);
+  button.querySelector('svg').innerHTML =
+    action === 'expand' ? EXPAND_ALL_ICON : COLLAPSE_ALL_ICON;
+  button.querySelector('span').textContent = text;
 }
 
 function setupModals() {
@@ -1548,21 +2529,16 @@ function setupModals() {
 }
 
 function setupI18n() {
-  const viewCard = document.getElementById('viewCard');
-  const viewList = document.getElementById('viewList');
-  const viewHeadline = document.getElementById('viewHeadline');
   const batchBtn = document.getElementById('batchBtn');
   const settingsBtn = document.getElementById('settingsBtn');
   const loginBtn = document.getElementById('loginBtn');
   const searchInput = document.getElementById('searchInput');
 
-  if (viewCard) viewCard.title = i18n('viewCard');
-  if (viewList) viewList.title = i18n('viewList');
-  if (viewHeadline) viewHeadline.title = i18n('viewHeadline');
   if (batchBtn) batchBtn.title = i18n('batchMode');
   if (settingsBtn) settingsBtn.title = i18n('settings');
-  if (loginBtn) loginBtn.textContent = i18n('login');
+  if (loginBtn) loginBtn.title = i18n('login');
   if (searchInput) searchInput.placeholder = i18n('searchPlaceholder');
+  applySidebarCollapsed(isSidebarCollapsed);
 }
 
 async function init() {
@@ -1571,26 +2547,31 @@ async function init() {
   loadBookmarks(() => {
     applyI18n();
     setupI18n();
-    setupSettingsBtn();
     setupAuth();
-    render();
     setupSearch();
-    setupViewToggle();
     setupSort();
     setupBatchMode();
+    setupSavedWindows();
+    setupSidebarCollapse();
+    setupViewNavigation();
+    setupLinkSelection();
     setupModals();
     setupGlobalCollapse();
     setupHomeNavigation();
+    setupEmbeddedSettings();
+    updateSearchAvailability();
+    loadCurrentWindowTabs().then(render);
     
     document.body.addEventListener('click', (e) => {
       const input = document.getElementById('searchInput');
-      if (!input.contains(e.target) && 
+      if (isSearchAvailable() &&
+          !input.contains(e.target) &&
           !e.target.closest('.bookmark-card') && 
           !e.target.closest('.header-btn') && 
-          !e.target.closest('.view-btn') && 
           !e.target.closest('.sort-select') &&
           !e.target.closest('.tag-chip') &&
           !e.target.closest('.modal') &&
+          !e.target.closest('.settings-view') &&
           !e.target.closest('button') &&
           !e.target.closest('input') &&
           !e.target.closest('select')) {
@@ -1599,8 +2580,69 @@ async function init() {
     }, true);
     
     chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      let shouldRender = false;
+
       if (area === 'local' && changes.theme) {
         applyTheme(changes.theme.newValue);
+      }
+      if (changes.linkDisplayMode) {
+        applyLinkDisplayMode(changes.linkDisplayMode.newValue);
+        shouldRender = true;
+      }
+      if (changes.sortMode) {
+        currentSort = changes.sortMode.newValue || 'recent';
+        shouldRender = true;
+      }
+      if (changes.bookmarks) {
+        bookmarks = (changes.bookmarks.newValue || [])
+          .map(item => dataApi.normalizeBookmark(item))
+          .filter(Boolean);
+        shouldRender = true;
+      }
+      if (changes.groups) {
+        groups = changes.groups.newValue || [];
+        shouldRender = true;
+      }
+      if (changes.groupOrder) {
+        groupOrder = changes.groupOrder.newValue || [];
+        shouldRender = true;
+      }
+      if (changes.pinnedGroups) {
+        pinnedGroups = changes.pinnedGroups.newValue || [];
+        shouldRender = true;
+      }
+      if (changes.collapsedGroups) {
+        collapsedGroups = new Set(changes.collapsedGroups.newValue || []);
+        shouldRender = true;
+      }
+      if (changes.savedWindows) {
+        savedWindows = (changes.savedWindows.newValue || [])
+          .map(item => dataApi.normalizeSession(item))
+          .filter(Boolean);
+        shouldRender = true;
+      }
+      if (changes.windowTrash) {
+        windowTrash = (changes.windowTrash.newValue || [])
+          .map(item => dataApi.normalizeSession(item))
+          .filter(Boolean);
+        shouldRender = true;
+      }
+      if (changes.bookmarkTrash) {
+        bookmarkTrash = changes.bookmarkTrash.newValue || [];
+        shouldRender = true;
+      }
+      if (changes.recentVisits) {
+        recentVisits = (changes.recentVisits.newValue || [])
+          .map(item => dataApi.normalizeRecentVisit(item))
+          .filter(Boolean);
+        shouldRender = true;
+      }
+      if (changes.sidebarCollapsed) {
+        applySidebarCollapsed(changes.sidebarCollapsed.newValue);
+      }
+      if (shouldRender) {
+        render();
       }
     });
     
@@ -1611,18 +2653,14 @@ async function init() {
         }
       });
     });
-  });
-}
 
-function setupSettingsBtn() {
-  const btn = document.getElementById('settingsBtn');
-  if (btn) {
-    btn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      window.location.href = 'options.html';
-    };
-  }
+    document.addEventListener('quickmark:language-changed', event => {
+      currentLang = event.detail?.lang || 'auto';
+      applyI18n();
+      setupI18n();
+      render();
+    });
+  });
 }
 
 async function setupAuth() {
@@ -1631,21 +2669,29 @@ async function setupAuth() {
   const userAvatar = document.getElementById('userAvatar');
   const userName = document.getElementById('userName');
   const userEmail = document.getElementById('userEmail');
+  const sideNavUserName = document.getElementById('sideNavUserName');
+  const sideNavUserButton = document.getElementById('sideNavUserButton');
   const logoutBtn = document.getElementById('logoutBtn');
-  const manualSyncBtn = document.getElementById('manualSync');
+  const loginLabel = loginBtn.querySelector('.side-nav-label');
   
   const user = await window.FirebaseAuth.init();
   
   function updateUI(user) {
     if (user) {
-      loginBtn.style.display = 'none';
-      userMenu.style.display = 'flex';
+      loginBtn.classList.add('is-hidden');
+      userMenu.classList.remove('is-hidden');
       userAvatar.src = user.photoURL || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%236366f1"><circle cx="12" cy="8" r="4"/><path d="M12 14c-6 0-8 3-8 6v2h16v-2c0-3-2-6-8-6z"/></svg>';
       userName.textContent = user.displayName || user.email?.split('@')[0];
       userEmail.textContent = user.email;
+      sideNavUserName.textContent = user.displayName || user.email?.split('@')[0];
+      sideNavUserButton.setAttribute(
+        'aria-label',
+        user.displayName || user.email?.split('@')[0] || user.email || i18n('login')
+      );
     } else {
-      loginBtn.style.display = 'block';
-      userMenu.style.display = 'none';
+      loginBtn.classList.remove('is-hidden');
+      userMenu.classList.add('is-hidden');
+      userMenu.classList.remove('open');
     }
   }
   
@@ -1654,7 +2700,7 @@ async function setupAuth() {
   loginBtn.onclick = async () => {
     try {
       loginBtn.disabled = true;
-      loginBtn.textContent = i18n('loggingIn');
+      loginLabel.textContent = i18n('loggingIn');
       const user = await window.FirebaseAuth.signInWithGoogle();
       updateUI(user);
       await checkAndAutoSync();
@@ -1663,16 +2709,24 @@ async function setupAuth() {
       alert(i18n('loginFailed') + ': ' + err.message);
     } finally {
       loginBtn.disabled = false;
-      loginBtn.textContent = i18n('login');
+      loginLabel.textContent = i18n('login');
     }
   };
+
+  sideNavUserButton.onclick = (event) => {
+    event.stopPropagation();
+    userMenu.classList.toggle('open');
+  };
+  document.addEventListener('click', event => {
+    if (!userMenu.contains(event.target)) {
+      userMenu.classList.remove('open');
+    }
+  });
   
   logoutBtn.onclick = async () => {
     await window.FirebaseAuth.signOut();
     updateUI(null);
   };
-  
-  manualSyncBtn.onclick = () => performManualSync();
   
   if (user) {
     await checkAndAutoSync();
@@ -1691,44 +2745,14 @@ async function checkAndAutoSync() {
 }
 
 async function performManualSync() {
-  const manualSyncBtn = document.getElementById('manualSync');
-  const syncIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
-  
   try {
-    if (manualSyncBtn) {
-      manualSyncBtn.innerHTML = '<span class="syncing-icon">' + syncIcon + '</span> ' + i18n('syncing');
-      manualSyncBtn.disabled = true;
-    }
-    
-    const result = await window.FirebaseAuth.performSync();
+    await window.FirebaseAuth.performSync();
     
     loadBookmarks(() => {
       render();
     });
-    
-    if (manualSyncBtn) {
-      manualSyncBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> ' + i18n('syncSuccess');
-    }
-    
-    setTimeout(() => {
-      if (manualSyncBtn) {
-        manualSyncBtn.innerHTML = syncIcon + ' <span>' + i18n('syncNow') + '</span>';
-        manualSyncBtn.disabled = false;
-      }
-    }, 2000);
-    
   } catch (err) {
     console.error('Sync failed:', err);
-    if (manualSyncBtn) {
-      manualSyncBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg> ' + i18n('syncFailed');
-    }
-    
-    setTimeout(() => {
-      if (manualSyncBtn) {
-        manualSyncBtn.innerHTML = syncIcon + ' <span>' + i18n('syncNow') + '</span>';
-        manualSyncBtn.disabled = false;
-      }
-    }, 3000);
   }
 }
 

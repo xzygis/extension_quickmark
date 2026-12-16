@@ -3,218 +3,25 @@
 <head>
   <meta charset="utf-8">
   <title>QuickMark Settings</title>
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
-<body>
-  <div class="options-container">
-    <div class="options-header">
-      <div class="logo">
-        <img class="logo-icon" src="icon128.png" alt="QuickMark">
+<body class="options-page">
+  <main class="options-container">
+    <header class="options-header">
+      <a class="options-logo" href="newtab.html">
+        <img class="options-logo-icon" src="icon128.png" alt="QuickMark">
         <span>QuickMark</span>
-      </div>
+      </a>
       <h1 class="options-title" data-i18n="settings"></h1>
-    </div>
+    </header>
 
-    <div class="options-content">
-      <section class="options-section tips-section">
-        <h2 class="section-title" data-i18n="quickStart"></h2>
-        
-        <div class="tips-grid">
-          <div class="tip-card">
-            <div class="tip-icon">📌</div>
-            <div class="tip-content">
-              <h3 class="tip-title" data-i18n="tipPinExtension"></h3>
-              <p class="tip-desc" data-i18n="tipPinExtensionDesc"></p>
-            </div>
-          </div>
-          
-          <div class="tip-card">
-            <div class="tip-icon">⭐</div>
-            <div class="tip-content">
-              <h3 class="tip-title" data-i18n="tipOneClickBookmark"></h3>
-              <p class="tip-desc" data-i18n="tipOneClickBookmarkDesc"></p>
-            </div>
-          </div>
-          
-          <div class="tip-card">
-            <div class="tip-icon">⌨️</div>
-            <div class="tip-content">
-              <h3 class="tip-title" data-i18n="tipKeyboardShortcut"></h3>
-              <p class="tip-desc" data-i18n="tipKeyboardShortcutDesc"></p>
-            </div>
-          </div>
-        </div>
-      </section>
+    <div class="settings-surface" id="settingsRoot"></div>
+  </main>
 
-      <section class="options-section">
-        <h2 class="section-title" data-i18n="appearance"></h2>
-        
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label" data-i18n="theme"></label>
-            <p class="option-desc" data-i18n="themeDesc"></p>
-          </div>
-          <div class="option-control">
-            <div class="theme-selector" id="themeSelector">
-              <button class="theme-option" data-theme="light">
-                <span class="theme-icon">☀️</span>
-                <span data-i18n="themeLight"></span>
-              </button>
-              <button class="theme-option" data-theme="dark">
-                <span class="theme-icon">🌙</span>
-                <span data-i18n="themeDark"></span>
-              </button>
-              <button class="theme-option" data-theme="auto">
-                <span class="theme-icon">💻</span>
-                <span data-i18n="themeAuto"></span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label" data-i18n="defaultView"></label>
-            <p class="option-desc" data-i18n="defaultViewDesc"></p>
-          </div>
-          <div class="option-control">
-            <select class="option-select" id="defaultView">
-              <option value="card" data-i18n="viewCard"></option>
-              <option value="list" data-i18n="viewList"></option>
-              <option value="headline" data-i18n="viewHeadline"></option>
-            </select>
-          </div>
-        </div>
-
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label" data-i18n="defaultSort"></label>
-            <p class="option-desc" data-i18n="defaultSortDesc"></p>
-          </div>
-          <div class="option-control">
-            <select class="option-select" id="defaultSort">
-              <option value="recent" data-i18n="sortRecent"></option>
-              <option value="alpha" data-i18n="sortAlpha"></option>
-              <option value="clicks" data-i18n="sortClicks"></option>
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section class="options-section">
-        <h2 class="section-title" data-i18n="language"></h2>
-        
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label" data-i18n="displayLanguage"></label>
-            <p class="option-desc" data-i18n="displayLanguageDesc"></p>
-          </div>
-          <div class="option-control">
-            <select class="option-select" id="langSelect">
-              <option value="auto" data-i18n="langAuto"></option>
-              <option value="en">English</option>
-              <option value="zh_CN">中文</option>
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section class="options-section">
-        <h2 class="section-title" data-i18n="cloudSync"></h2>
-        
-        <div class="option-item" id="syncAccountSection">
-          <div class="option-info">
-            <label class="option-label" id="syncAccountLabel">Google Account</label>
-            <p class="option-desc" id="syncAccountDesc" data-i18n="cloudSyncDesc"></p>
-          </div>
-          <div class="option-control">
-            <button class="btn btn-primary" id="syncLoginBtn" data-i18n="login"></button>
-            <button class="btn btn-default" id="syncLogoutBtn" style="display: none;" data-i18n="logout"></button>
-          </div>
-        </div>
-
-        <div class="option-item" id="autoSyncSection" style="display: none;">
-          <div class="option-info">
-            <label class="option-label" data-i18n="autoSync"></label>
-            <p class="option-desc" data-i18n="autoSyncDesc"></p>
-          </div>
-          <div class="option-control">
-            <label class="toggle">
-              <input type="checkbox" id="autoSyncToggle" checked>
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="option-item" id="manualSyncSection" style="display: none;">
-          <div class="option-info">
-            <label class="option-label" data-i18n="syncNow"></label>
-            <p class="option-desc" id="lastSyncTime"></p>
-          </div>
-          <div class="option-control">
-            <button class="btn btn-default" id="manualSyncBtn" data-i18n="syncNow"></button>
-          </div>
-        </div>
-      </section>
-
-      <section class="options-section">
-        <h2 class="section-title" data-i18n="dataManagement"></h2>
-        
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label" data-i18n="exportData"></label>
-            <p class="option-desc" data-i18n="exportDataDesc"></p>
-          </div>
-          <div class="option-control">
-            <button class="btn btn-default" id="exportBtn" data-i18n="export"></button>
-          </div>
-        </div>
-
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label" data-i18n="importData"></label>
-            <p class="option-desc" data-i18n="importDataDesc"></p>
-          </div>
-          <div class="option-control">
-            <button class="btn btn-default" id="importBtn" data-i18n="import"></button>
-            <input type="file" id="importFile" accept=".json" style="display: none;">
-          </div>
-        </div>
-
-        <div class="option-item danger">
-          <div class="option-info">
-            <label class="option-label" data-i18n="clearAllData"></label>
-            <p class="option-desc" data-i18n="clearAllDataDesc"></p>
-          </div>
-          <div class="option-control">
-            <button class="btn btn-danger" id="clearAllBtn" data-i18n="clearAll"></button>
-          </div>
-        </div>
-      </section>
-
-      <section class="options-section">
-        <h2 class="section-title" data-i18n="about"></h2>
-        
-        <div class="option-item">
-          <div class="option-info">
-            <label class="option-label">QuickMark</label>
-            <p class="option-desc" data-i18n="version"></p>
-          </div>
-          <div class="option-control">
-            <span class="version-text" id="versionText"></span>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <div class="options-footer">
-      <p data-i18n="settingsSaved"></p>
-    </div>
-  </div>
-
-  <div class="toast" id="toast"></div>
-
+  <script src="data.js"></script>
   <script src="firebase.js"></script>
+  <script src="settings.js"></script>
   <script src="options.js"></script>
 </body>
 </html>
