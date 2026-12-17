@@ -1502,11 +1502,23 @@ body:has(.modal-overlay.show) {
 }
 
 .search-results-list {
-  width: 100%;
+  /* Extend the positioning context across the full viewport so the result
+     column centers on the same axis as the viewport-centered search box,
+     rather than on the sidebar-offset workspace center. */
+  width: calc(100% + var(--side-nav-width));
+  margin-left: calc(-1 * var(--side-nav-width));
+  display: flex;
+  justify-content: center;
 }
 
 .search-results-list .group {
   width: 100%;
+  max-width: min(var(--search-results-max-width), calc(100vw - 2 * var(--side-nav-width) - 24px));
+}
+
+.search-results-list .empty-state {
+  width: 100%;
+  max-width: var(--search-results-max-width);
 }
 
 .toast-container {
@@ -2375,6 +2387,17 @@ body.sidebar-collapsed .side-nav-item[data-tooltip]:hover::after {
   .group {
     width: 100%;
     min-width: 100%;
+  }
+
+  .search-results-list {
+    width: 100%;
+    margin-left: 0;
+    display: block;
+  }
+
+  .search-results-list .group,
+  .search-results-list .empty-state {
+    max-width: 100%;
   }
 
   .search-shortcut {
